@@ -1,11 +1,13 @@
 import type * as React from "react";
 import { AppHuddleBar } from "@/app/AppHuddleBar";
+import { useKeybindingHuddleAction } from "@/app/useKeybindingHuddleAction";
 import * as BuzzTheme from "@/app/BuzzThemeSurfaces";
 import { HuddleProvider } from "@/features/huddle";
 import { RemindMeLaterProvider } from "@/features/reminders/ui/RemindMeLaterProvider";
 import { cn } from "@/shared/lib/cn";
 
 type AppHuddleShellProps = {
+  activeChannelId?: string | null;
   children: React.ReactNode;
   currentPubkey?: string;
   isCompanionOpen: boolean;
@@ -19,7 +21,17 @@ type AppHuddleShellProps = {
   onVisibilityChange: (visible: boolean) => void;
 };
 
+function KeybindingHuddleAction({
+  activeChannelId,
+}: {
+  activeChannelId: string | null;
+}) {
+  useKeybindingHuddleAction(activeChannelId);
+  return null;
+}
+
 export function AppHuddleShell({
+  activeChannelId = null,
   children,
   currentPubkey,
   isCompanionOpen,
@@ -42,6 +54,9 @@ export function AppHuddleShell({
       onShowHuddleInMainApp={isRoom ? undefined : onShowHuddleInMainApp}
       onViewHuddleChannel={isRoom ? undefined : onViewHuddleChannel}
     >
+      <KeybindingHuddleAction
+        activeChannelId={isRoom ? null : activeChannelId}
+      />
       <RemindMeLaterProvider pubkey={currentPubkey}>
         <div
           className="buzz-huddle-shell relative h-dvh overflow-hidden overscroll-none"

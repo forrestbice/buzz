@@ -1,3 +1,8 @@
+import {
+  getKeybindingProfile,
+  getKeybindingProfileId,
+  type KeybindingProfileId,
+} from "@/shared/lib/keybindings";
 import { isMacPlatform } from "@/shared/lib/platform";
 
 export type ShortcutCategory =
@@ -15,40 +20,11 @@ export type KeyboardShortcut = {
   category: ShortcutCategory;
 };
 
-export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
-  // Navigation
-  {
-    id: "quick-search",
-    label: "Quick search",
-    description: "Open the search dialog",
-    keys: "⌘K",
-    keysWindows: "Ctrl+K",
-    category: "Navigation",
-  },
-  {
-    id: "browse-channels",
-    label: "Browse channels",
-    description: "Open the channel browser",
-    keys: "⇧⌘O",
-    keysWindows: "Shift+Ctrl+O",
-    category: "Navigation",
-  },
-  {
-    id: "browse-dms",
-    label: "New direct message",
-    description: "Open the new message composer",
-    keys: "⇧⌘K",
-    keysWindows: "Shift+Ctrl+K",
-    category: "Navigation",
-  },
-  {
-    id: "new-channel",
-    label: "New channel",
-    description: "Open the create channel dialog",
-    keys: "⇧⌘N",
-    keysWindows: "Shift+Ctrl+N",
-    category: "Navigation",
-  },
+/**
+ * Shortcuts that are not profile-owned (OS chrome, zoom, composer basics).
+ * Profile-specific navigation/formatting come from the active keybinding profile.
+ */
+export const UNIVERSAL_KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   {
     id: "open-settings",
     label: "Settings",
@@ -82,14 +58,6 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     category: "Navigation",
   },
   {
-    id: "go-home",
-    label: "Home",
-    description: "Navigate to the home feed",
-    keys: "⇧⌘A",
-    keysWindows: "Shift+Ctrl+A",
-    category: "Navigation",
-  },
-  {
     id: "toggle-sidebar",
     label: "Toggle sidebar",
     description: "Show or hide the sidebar",
@@ -113,8 +81,6 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     keysWindows: "Shift+Escape",
     category: "Navigation",
   },
-
-  // Zoom
   {
     id: "zoom-in",
     label: "Zoom in",
@@ -139,8 +105,6 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     keysWindows: "Ctrl+0",
     category: "Zoom",
   },
-
-  // Messages
   {
     id: "send-message",
     label: "Send message",
@@ -181,8 +145,6 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
     keysWindows: "Ctrl+Space",
     category: "Messages",
   },
-
-  // Formatting
   {
     id: "format-bold",
     label: "Bold",
@@ -226,6 +188,9 @@ export const KEYBOARD_SHORTCUTS: KeyboardShortcut[] = [
   },
 ];
 
+/** @deprecated Prefer {@link UNIVERSAL_KEYBOARD_SHORTCUTS} + profile bindings. */
+export const KEYBOARD_SHORTCUTS = UNIVERSAL_KEYBOARD_SHORTCUTS;
+
 const CATEGORY_ORDER: ShortcutCategory[] = [
   "Navigation",
   "Messages",
@@ -233,15 +198,42 @@ const CATEGORY_ORDER: ShortcutCategory[] = [
   "Zoom",
 ];
 
-export function getShortcutsByCategory(): Map<
-  ShortcutCategory,
-  KeyboardShortcut[]
-> {
+function profileBindingsAsShortcuts(
+  profileId: KeybindingProfileId,
+): KeyboardShortcut[] {
+  return getKeybindingProfile(profileId).bindings.map((binding) => ({
+    id: binding.catalogId ?? binding.action,
+    label: binding.label,
+    description: binding.description,
+    keys: binding.keys,
+    keysWindows: binding.keysWindows,
+    category: binding.category,
+  }));
+}
+
+/**
+ * Merged catalog for Settings: active profile bindings, then universal chords.
+ * Profile rows win when ids collide (e.g. profile-owned browse-channels).
+ */
+export function getShortcutsByCategory(
+  profileId: KeybindingProfileId = getKeybindingProfileId(),
+): Map<ShortcutCategory, KeyboardShortcut[]> {
+  const byId = new Map<string, KeyboardShortcut>();
+  for (const shortcut of profileBindingsAsShortcuts(profileId)) {
+    byId.set(shortcut.id, shortcut);
+  }
+  for (const shortcut of UNIVERSAL_KEYBOARD_SHORTCUTS) {
+    if (!byId.has(shortcut.id)) {
+      byId.set(shortcut.id, shortcut);
+    }
+  }
+
+  const all = [...byId.values()];
   const map = new Map<ShortcutCategory, KeyboardShortcut[]>();
   for (const cat of CATEGORY_ORDER) {
     map.set(
       cat,
-      KEYBOARD_SHORTCUTS.filter((s) => s.category === cat),
+      all.filter((s) => s.category === cat),
     );
   }
   return map;
@@ -252,11 +244,24 @@ export function getPlatformKeys(shortcut: KeyboardShortcut): string {
 }
 
 /**
- * Platform-appropriate key hint for a shortcut in {@link KEYBOARD_SHORTCUTS},
- * or null when the id is unknown. Use this for inline hints (menus, tooltips)
- * so they stay in sync with the canonical shortcut registry.
+ * Platform-appropriate key hint for a shortcut id — prefers the active
+ * keybinding profile, then the universal registry.
  */
 export function getPlatformKeysById(id: string): string | null {
-  const shortcut = KEYBOARD_SHORTCUTS.find((s) => s.id === id);
+  const profileId = getKeybindingProfileId();
+  const profileBinding = getKeybindingProfile(profileId).bindings.find(
+    (b) => (b.catalogId ?? b.action) === id || b.action === id,
+  );
+  if (profileBinding) {
+    return getPlatformKeys({
+      id: profileBinding.catalogId ?? profileBinding.action,
+      label: profileBinding.label,
+      description: profileBinding.description,
+      keys: profileBinding.keys,
+      keysWindows: profileBinding.keysWindows,
+      category: profileBinding.category,
+    });
+  }
+  const shortcut = UNIVERSAL_KEYBOARD_SHORTCUTS.find((s) => s.id === id);
   return shortcut ? getPlatformKeys(shortcut) : null;
 }

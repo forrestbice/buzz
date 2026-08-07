@@ -14,6 +14,8 @@ import { useCommunityNavigationTransitions } from "@/app/useCommunityNavigationT
 import { useLiveHomeFeedActions } from "@/app/useLiveHomeFeedActions";
 import { useChannelBrowserDialog } from "@/app/useChannelBrowserDialog";
 import { useMarkAsReadShortcuts } from "@/app/useMarkAsReadShortcuts";
+import { useChannelStepHandlers } from "@/app/useChannelStepHandlers";
+import { useNavigationShortcuts } from "@/app/useNavigationShortcuts";
 import { useSettingsShortcuts } from "@/app/useSettingsShortcuts";
 import { useAppShellDesktopNotifications } from "@/app/useAppShellDesktopNotifications";
 import { useAppShellLifecycleEffects } from "@/app/useAppShellLifecycleEffects";
@@ -89,7 +91,6 @@ import { useWebviewScrollBoundaryLock } from "@/shared/hooks/useWebviewScrollBou
 import { joinChannel } from "@/shared/api/tauri";
 import type { Channel, ChannelVisibility, SearchHit } from "@/shared/api/types";
 import { ChannelNavigationProvider } from "@/shared/context/ChannelNavigationContext";
-import { hasPrimaryShortcutModifier } from "@/shared/lib/platform";
 import { useMessageDeepLinks } from "@/shared/useMessageDeepLinks";
 import { SidebarProvider } from "@/shared/ui/sidebar";
 import { RelayConnectionOverlay } from "@/app/RelayConnectionOverlay";
@@ -640,70 +641,28 @@ export function AppShell() {
     () => setIsCreateChannelOpen(true),
     [],
   );
-  React.useLayoutEffect(() => {
-    if (settingsOpen || isHuddleRoom) {
-      return;
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (!hasPrimaryShortcutModifier(event) || event.altKey || event.repeat) {
-        return;
-      }
-
-      // A focused surface may claim the shortcut first — e.g. the composer
-      // consumes ⌘K to open the link editor when text is selected. Its
-      // element-level handler runs before this window-level bubble listener
-      // and calls `preventDefault()`; respect that instead of also opening
-      // the global dialog.
-      if (event.defaultPrevented) {
-        return;
-      }
-
-      const key = event.key.toLowerCase();
-      if (key === "k" && !event.shiftKey) {
-        event.preventDefault();
-        handleOpenSearch();
-        return;
-      }
-
-      if (key === "k" && event.shiftKey) {
-        event.preventDefault();
-        void goNewMessage();
-        return;
-      }
-
-      if (key === "n" && event.shiftKey) {
-        event.preventDefault();
-        handleOpenCreateChannel();
-        return;
-      }
-
-      if (key === "o" && event.shiftKey) {
-        event.preventDefault();
-        handleOpenBrowseChannels();
-        return;
-      }
-
-      if (key === "a" && event.shiftKey) {
-        event.preventDefault();
-        void goHome();
-        return;
-      }
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [
-    handleOpenBrowseChannels,
-    handleOpenCreateChannel,
-    handleOpenSearch,
-    goNewMessage,
-    goHome,
-    isHuddleRoom,
-    settingsOpen,
-  ]);
+  const channelSteps = useChannelStepHandlers({
+    activeChannelId: activeChannel?.id ?? null,
+    channels,
+    goChannel,
+    unreadChannelIds,
+  });
+  useNavigationShortcuts({
+    disabled: settingsOpen || isHuddleRoom,
+    onBrowseChannels: handleOpenBrowseChannels,
+    onCreateChannel: handleOpenCreateChannel,
+    onGoHome: () => {
+      void goHome();
+    },
+    onNewMessage: () => {
+      void goNewMessage();
+    },
+    onNextChannel: channelSteps.onNextChannel,
+    onNextUnreadChannel: channelSteps.onNextUnreadChannel,
+    onOpenSearch: handleOpenSearch,
+    onPrevChannel: channelSteps.onPrevChannel,
+    onPrevUnreadChannel: channelSteps.onPrevUnreadChannel,
+  });
   useSettingsShortcuts({
     onClose: handleCloseSettings,
     onOpenSettings: handleOpenSettings,
@@ -766,6 +725,7 @@ export function AppShell() {
           }}
         >
           <AppHuddleShell
+            activeChannelId={activeChannel?.id ?? null}
             currentPubkey={identityQuery.data?.pubkey}
             isCompanionOpen={isHuddleCompanionOpen}
             isDrawerOpen={isHuddleDrawerOpen}

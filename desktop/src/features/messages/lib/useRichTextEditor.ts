@@ -1,5 +1,4 @@
 import * as React from "react";
-
 import { Markdown as TiptapMarkdown } from "tiptap-markdown";
 import { useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
@@ -8,20 +7,15 @@ import Link from "@tiptap/extension-link";
 import { Extension, type KeyboardShortcutCommand } from "@tiptap/core";
 import { Plugin, Selection, TextSelection } from "@tiptap/pm/state";
 import type { ResolvedPos } from "@tiptap/pm/model";
-
 import { readTextFromSystemClipboard } from "@/shared/api/tauriMedia";
 import {
   hasPrimaryShortcutModifier,
   isMacPlatform,
 } from "@/shared/lib/platform";
 import type { CustomEmoji } from "@/shared/lib/remarkCustomEmoji";
-
 import { resolveLinkAt, type LinkSelectionInfo } from "./resolveLinkAt";
-
 export type { LinkSelectionInfo } from "./resolveLinkAt";
-
 import { MESSAGE_MARKDOWN_CLASS } from "@/shared/ui/mentionChip";
-
 import {
   MentionHighlightExtension,
   mentionHighlightKey,
@@ -32,6 +26,7 @@ import { buildPlainTextProjection } from "./plainTextProjection";
 import { parseSnapshotClipboardHtml } from "./agentSnapshotClipboard";
 import { buildPreviewUpdate } from "./linkPreviewContent";
 import { createLinkInteractionExtension } from "./linkInteractionExtension";
+import { SlackFormattingShortcuts } from "./slackFormattingShortcuts";
 import {
   CodeBlockAfterHardBreak,
   handleCodeFenceEnter,
@@ -269,6 +264,7 @@ export function useRichTextEditor({
           // below with custom options (autolink, openOnClick, etc.).
           link: false,
         }),
+        SlackFormattingShortcuts,
         // macOS text fields traditionally support a small set of Emacs-style
         // Control shortcuts. Keep movement and kill-line scoped to the current
         // hard-break-delimited line rather than the whole ProseMirror block.

@@ -38,6 +38,7 @@ import {
 } from "@/features/messages/lib/useRichTextEditor";
 import { useLinkEditor } from "@/features/messages/lib/useLinkEditor";
 import { useComposerSpoilerParticles } from "@/features/messages/lib/useComposerSpoilerParticles";
+import { useKeybindingUploadFile } from "@/features/messages/lib/useKeybindingUploadFile";
 import { useTypingBroadcast } from "@/features/messages/useTypingBroadcast";
 import { getBuzzCodeBlockClipboardText } from "@/shared/lib/codeBlockClipboard";
 import { cn } from "@/shared/lib/cn";
@@ -820,11 +821,7 @@ function MessageComposerImpl({
     ],
   );
   const handleCaptureSelection = React.useCallback(() => {}, []);
-
-  const handlePaperclipClick = React.useCallback(() => {
-    void media.handlePaperclip();
-  }, [media.handlePaperclip]);
-
+  useKeybindingUploadFile(media.handlePaperclip);
   const handleRemoveAttachment = React.useCallback(
     (url: string) => {
       setSpoileredAttachmentUrls((current) => {
@@ -1000,7 +997,7 @@ function MessageComposerImpl({
               onFormattingToggle={handleFormattingToggle}
               onLinkButton={linkEditor.openFromToolbar}
               onOpenMentionPicker={openMentionPicker}
-              onPaperclip={handlePaperclipClick}
+              onPaperclip={media.handlePaperclip}
               sendDisabled={sendDisabled}
             />
           </form>

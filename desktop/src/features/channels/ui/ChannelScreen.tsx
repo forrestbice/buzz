@@ -21,6 +21,7 @@ import { ChannelPane } from "@/features/channels/ui/ChannelScreenLazyViews";
 import { WelcomeAgentCreateDialog } from "@/features/channels/ui/WelcomeAgentCreateDialog";
 import { ForumChannelContent } from "@/features/channels/ui/ForumChannelContent";
 import { MembersSidebar } from "@/features/channels/ui/MembersSidebar";
+import { useMembersSidebarOpen } from "@/features/channels/ui/useMembersSidebarOpen";
 import {
   useManagedAgentsQuery,
   usePersonasQuery,
@@ -145,7 +146,8 @@ export function ChannelScreen({
     onResizeStart: handleThreadPanelResizeStart,
     widthPx: threadPanelWidthPx,
   } = useThreadPanelWidth(channelContentWidthPx || undefined);
-  const [isMembersSidebarOpen, setIsMembersSidebarOpen] = React.useState(false);
+  const { handleToggleMembers, isMembersSidebarOpen, setIsMembersSidebarOpen } =
+    useMembersSidebarOpen();
   const [isAddBotOpen, setIsAddBotOpen] = React.useState(false);
   const [expandedThreadReplyIds, setExpandedThreadReplyIds] = React.useState(
     () => new Set<string>(),
@@ -563,7 +565,7 @@ export function ChannelScreen({
   );
   const handleOpenMembersSidebar = React.useCallback(
     () => setIsMembersSidebarOpen(true),
-    [],
+    [setIsMembersSidebarOpen],
   );
   const handleCloseChannelManagement = React.useCallback(
     () => setChannelManagementOpen(false),
@@ -745,10 +747,6 @@ export function ChannelScreen({
     handleCloseAgentSession,
     setProfilePanelPubkey,
   ]);
-  const handleToggleMembers = React.useCallback(
-    () => setIsMembersSidebarOpen((prev) => !prev),
-    [],
-  );
   const channelHeader = React.useMemo(
     () => (
       <ChannelScreenHeader
