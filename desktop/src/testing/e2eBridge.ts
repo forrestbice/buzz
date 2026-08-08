@@ -558,6 +558,7 @@ type E2eConfig = {
   relayHttpUrl?: string;
   relayWsUrl?: string;
   autoConnectDefaultRelay?: boolean;
+  localhostRelayBuild?: boolean;
   identity?: TestIdentity;
 };
 
@@ -11771,6 +11772,8 @@ export function maybeInstallE2eTauriMocks() {
         return getRelayWsUrl(activeConfig);
       case "auto_connect_default_relay_enabled":
         return activeConfig?.autoConnectDefaultRelay ?? false;
+      case "localhost_relay_build_enabled":
+        return activeConfig?.localhostRelayBuild ?? false;
       case "get_legacy_workspace_storage":
         return {
           workspaces: null,

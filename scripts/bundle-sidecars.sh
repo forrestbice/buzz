@@ -10,6 +10,13 @@ if [[ "$TARGET" != *windows* ]]; then
 else
     BUILD_HINT="cargo build --release -p buzz-acp -p buzz-agent -p buzz-dev-mcp -p git-credential-nostr -p buzz-cli"
 fi
+# Localhost-relay desktop builds optionally ship buzz-relay next to the app so
+# the supervisor can spawn it without a remote community (see
+# docs/DESKTOP_LOCALHOST_RELAY.md and tauri.localhost-relay.conf.json).
+if [[ -n "${BUZZ_BUILD_LOCALHOST_RELAY:-}" ]]; then
+    SIDECARS+=(buzz-relay)
+    BUILD_HINT="${BUILD_HINT} -p buzz-relay"
+fi
 BINARIES_DIR="desktop/src-tauri/binaries"
 
 # When --target is passed explicitly to cargo (even if it matches the host),

@@ -10,6 +10,7 @@ import {
   migrateLegacyCommunityStorage,
   saveCommunities,
   shouldAutoConnectDefaultRelay,
+  shouldAutoConnectLocalhostRelay,
 } from "./communityStorage.ts";
 
 function createMemoryStorage(initial = {}) {
@@ -69,6 +70,22 @@ test("signed-build relay defaults auto-connect during first-run onboarding", () 
   );
   assert.equal(shouldAutoConnectDefaultRelay("relay.example.com"), false);
   assert.equal(shouldAutoConnectDefaultRelay("not a valid relay"), false);
+});
+
+test("localhost-relay builds auto-connect only to loopback websocket URLs", () => {
+  assert.equal(shouldAutoConnectLocalhostRelay("ws://localhost:3000"), true);
+  assert.equal(shouldAutoConnectLocalhostRelay("ws://127.0.0.1:3000"), true);
+  assert.equal(shouldAutoConnectLocalhostRelay("ws://[::1]:3000"), true);
+  assert.equal(shouldAutoConnectLocalhostRelay("ws://0.0.0.0:3000"), true);
+  assert.equal(
+    shouldAutoConnectLocalhostRelay("wss://buzz.block.builderlab.xyz"),
+    false,
+  );
+  assert.equal(
+    shouldAutoConnectLocalhostRelay("http://localhost:3000"),
+    false,
+  );
+  assert.equal(shouldAutoConnectLocalhostRelay("not a valid relay"), false);
 });
 
 test("failed first-community write preserves existing community data", () => {

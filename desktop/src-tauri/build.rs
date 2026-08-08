@@ -18,6 +18,7 @@ fn main() {
     println!("cargo:rerun-if-env-changed=BUZZ_BUILD_RELAY_RECONNECT_CMD");
     println!("cargo:rerun-if-env-changed=BUZZ_BUILD_AGENT_ACCESS_OWNER_ONLY");
     println!("cargo:rerun-if-env-changed=BUZZ_BUILD_AUTO_CONNECT_DEFAULT_RELAY");
+    println!("cargo:rerun-if-env-changed=BUZZ_BUILD_LOCALHOST_RELAY");
     println!("cargo:rustc-check-cfg=cfg(buzz_updater_enabled)");
 
     // Explicit owner-only agent-access capability. Release packaging sets this
@@ -26,12 +27,25 @@ fn main() {
         println!("cargo:rustc-env=BUZZ_DESKTOP_BUILD_AGENT_ACCESS_OWNER_ONLY=1");
     }
 
+    // Localhost-relay builds bake a loopback default and skip remote-community
+    // onboarding so the desktop can run against a machine-local relay without a
+    // remote Buzz community. Callers may still override via BUZZ_RELAY_URL /
+    // BUZZ_RELAY_HTTP (handled below).
+    let localhost_relay_build = std::env::var("BUZZ_BUILD_LOCALHOST_RELAY").is_ok();
+    if localhost_relay_build {
+        println!("cargo:rustc-env=BUZZ_DESKTOP_BUILD_LOCALHOST_RELAY=1");
+    }
+
     if let Ok(relay_url) = std::env::var("BUZZ_RELAY_URL") {
         println!("cargo:rustc-env=BUZZ_DESKTOP_BUILD_RELAY_URL={relay_url}");
+    } else if localhost_relay_build {
+        println!("cargo:rustc-env=BUZZ_DESKTOP_BUILD_RELAY_URL=ws://localhost:3000");
     }
 
     if let Ok(relay_http) = std::env::var("BUZZ_RELAY_HTTP") {
         println!("cargo:rustc-env=BUZZ_DESKTOP_BUILD_RELAY_HTTP={relay_http}");
+    } else if localhost_relay_build {
+        println!("cargo:rustc-env=BUZZ_DESKTOP_BUILD_RELAY_HTTP=http://localhost:3000");
     }
 
     if let Ok(provider) = std::env::var("BUZZ_BUILD_BUZZ_AGENT_PROVIDER") {

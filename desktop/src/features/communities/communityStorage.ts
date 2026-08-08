@@ -185,6 +185,22 @@ export function shouldAutoConnectDefaultRelay(relayUrl: string): boolean {
   }
 }
 
+/**
+ * Localhost-relay compiled builds intentionally auto-connect to loopback.
+ * Regular signed builds reject local hosts (see shouldAutoConnectDefaultRelay).
+ */
+export function shouldAutoConnectLocalhostRelay(relayUrl: string): boolean {
+  try {
+    const parsed = new URL(relayUrl);
+    return (
+      (parsed.protocol === "ws:" || parsed.protocol === "wss:") &&
+      isLocalRelayHost(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function deriveCommunityName(relayUrl: string): string {
   try {
     const url = new URL(

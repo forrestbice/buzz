@@ -174,6 +174,32 @@ just relay        # terminal 1 — relay on ws://localhost:3000
 just desktop-dev  # terminal 2 — Vite dev server only (no Tauri shell)
 ```
 
+### Localhost-relay desktop builds (no remote community)
+
+To compile a desktop binary that targets a machine-local relay and skips remote
+community onboarding, set the presence-only build flag
+`BUZZ_BUILD_LOCALHOST_RELAY=1`. That bakes `ws://localhost:3000` /
+`http://localhost:3000` (unless `BUZZ_RELAY_URL` / `BUZZ_RELAY_HTTP` override)
+and enables first-run auto-connect to loopback.
+
+```bash
+just desktop-localhost-relay         # services + local relay + desktop with the flag
+just desktop-localhost-relay-build   # unsigned package with buzz-relay externalBin
+```
+
+Or bake it into a compile:
+
+```bash
+BUZZ_BUILD_LOCALHOST_RELAY=1 cargo build --manifest-path desktop/src-tauri/Cargo.toml
+```
+
+See `docs/DESKTOP_LOCALHOST_RELAY.md`. At startup the app probes
+`127.0.0.1:3000` and, if nothing is listening, tries to spawn a `buzz-relay`
+binary from `BUZZ_LOCALHOST_RELAY_BIN`, workspace `target/`,
+`desktop/src-tauri/binaries/`, the app sidecar directory, or `PATH`.
+Postgres/Redis must still be available for that sidecar
+(see `just _ensure-services`).
+
 ### Stopping / Resetting
 
 ```bash

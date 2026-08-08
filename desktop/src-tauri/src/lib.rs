@@ -14,6 +14,7 @@ mod initial_window;
 mod key_backup;
 mod link_preview_tags;
 mod linux_media;
+mod local_relay;
 #[cfg(target_os = "macos")]
 mod macos_notifications;
 mod managed_agents;
@@ -308,6 +309,7 @@ pub fn run() {
         .manage(BuilderlabLogin::default())
         .manage(commands::pairing::PairingHandle::new())
         .manage(terminal_runtime::TerminalSessions::default())
+        .manage(local_relay::LocalRelaySupervisor::default())
         .setup(move |app| {
             let app_handle = app.handle().clone();
             #[cfg(target_os = "macos")]
@@ -432,6 +434,13 @@ pub fn run() {
                 tauri::async_runtime::spawn(async move {
                     crate::mesh_llm::start_coordinator(mesh_app).await;
                 });
+            }
+
+            // Localhost-relay builds: ensure a loopback relay is reachable
+            // (spawn sidecar when needed) before the UI auto-connects.
+            {
+                let supervisor = app_handle.state::<local_relay::LocalRelaySupervisor>();
+                local_relay::ensure_localhost_relay(&supervisor);
             }
 
             // Start the localhost media streaming proxy. Uses the shared HTTP
@@ -667,6 +676,7 @@ pub fn run() {
             get_os_idle_seconds,
             get_default_relay_url,
             auto_connect_default_relay_enabled,
+            local_relay::localhost_relay_build_enabled,
             get_legacy_workspace_storage,
             is_shared_identity,
             get_relay_ws_url,

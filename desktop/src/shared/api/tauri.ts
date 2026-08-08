@@ -367,6 +367,10 @@ export function autoConnectDefaultRelayEnabled(): Promise<boolean> {
   return invokeTauri<boolean>("auto_connect_default_relay_enabled");
 }
 
+export function localhostRelayBuildEnabled(): Promise<boolean> {
+  return invokeTauri<boolean>("localhost_relay_build_enabled");
+}
+
 export function isSharedIdentity(): Promise<boolean> {
   return invokeTauri<boolean>("is_shared_identity");
 }

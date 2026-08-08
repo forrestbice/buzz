@@ -8,6 +8,7 @@ import {
   applyCommunity,
   autoConnectDefaultRelayEnabled,
   getDefaultRelayUrl,
+  localhostRelayBuildEnabled,
 } from "@/shared/api/tauri";
 import { getIdentity } from "@/shared/api/tauriIdentity";
 import { clearTrayAgentActivity } from "@/shared/api/trayMenu";
@@ -37,6 +38,7 @@ import { resetVideoPlayerState } from "@/shared/ui/videoPlayerState";
 import {
   initFirstCommunity,
   shouldAutoConnectDefaultRelay,
+  shouldAutoConnectLocalhostRelay,
 } from "./communityStorage";
 import type { Community } from "./types";
 
@@ -136,15 +138,19 @@ export function useCommunityInit(
           const defaultRelayUrl = await getDefaultRelayUrl();
           const autoConnectDefaultRelay =
             await autoConnectDefaultRelayEnabled();
+          const localhostRelayBuild = await localhostRelayBuildEnabled();
 
           // Internal builds explicitly opt into treating their reviewed default
           // relay as the first community. Public builds retain community
           // selection even when BUZZ_RELAY_URL is overridden at runtime.
+          // Localhost-relay compiled builds auto-connect to loopback instead.
           if (
             !suppressAutoConnect &&
             (isSharedIdentity ||
               (autoConnectDefaultRelay &&
-                shouldAutoConnectDefaultRelay(defaultRelayUrl)))
+                shouldAutoConnectDefaultRelay(defaultRelayUrl)) ||
+              (localhostRelayBuild &&
+                shouldAutoConnectLocalhostRelay(defaultRelayUrl)))
           ) {
             const identity = await getIdentity();
             if (cancelled) return;

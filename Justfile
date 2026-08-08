@@ -159,6 +159,10 @@ _ensure-sidecar-stubs:
     if [[ "$TARGET" != *windows* ]]; then
         SIDECARS+=(buzz-backend-kubernetes)
     fi
+    # Localhost-relay Tauri overlay lists buzz-relay in externalBin.
+    if [[ -n "${BUZZ_BUILD_LOCALHOST_RELAY:-}" ]]; then
+        SIDECARS+=(buzz-relay)
+    fi
     for bin in "${SIDECARS[@]}"; do
         touch "desktop/src-tauri/binaries/${bin}-${TARGET}"
     done
@@ -213,9 +217,9 @@ desktop-terminal-performance-test:
     cargo test --manifest-path desktop/src-tauri/crates/buzz-terminal/Cargo.toml --release --test latency g3_renderer_acquire_stays_within_frame_budget -- --ignored --exact --nocapture
 
 # Verify compiled-flag behavior under both compile states (clean + capability set).
-# Runs the auto-connect and owner-only access focused tests twice with
-# independently supplied expected values; build.rs rerun-if-env-changed
-# triggers recompilation.
+# Runs the auto-connect, localhost-relay, and owner-only access focused tests
+# twice with independently supplied expected values; build.rs
+# rerun-if-env-changed triggers recompilation.
 desktop-tauri-test-compiled-flags: _ensure-sidecar-stubs
     #!/usr/bin/env bash
     set -euo pipefail
@@ -224,6 +228,9 @@ desktop-tauri-test-compiled-flags: _ensure-sidecar-stubs
     env -u BUZZ_BUILD_AUTO_CONNECT_DEFAULT_RELAY \
       BUZZ_TEST_EXPECTED_AUTO_CONNECT_DEFAULT_RELAY=false \
       cargo test compiled_flag_matches_expected -- --ignored --nocapture
+    env -u BUZZ_BUILD_LOCALHOST_RELAY \
+      BUZZ_TEST_EXPECTED_LOCALHOST_RELAY=false \
+      cargo test local_relay::tests::compiled_flag_matches_expected -- --ignored --nocapture
     env -u BUZZ_BUILD_AGENT_ACCESS_OWNER_ONLY \
       BUZZ_TEST_EXPECTED_AGENT_ACCESS_OWNER_ONLY=false \
       cargo test --lib
@@ -234,6 +241,9 @@ desktop-tauri-test-compiled-flags: _ensure-sidecar-stubs
     BUZZ_BUILD_AUTO_CONNECT_DEFAULT_RELAY=1 \
       BUZZ_TEST_EXPECTED_AUTO_CONNECT_DEFAULT_RELAY=true \
       cargo test compiled_flag_matches_expected -- --ignored --nocapture
+    BUZZ_BUILD_LOCALHOST_RELAY=1 \
+      BUZZ_TEST_EXPECTED_LOCALHOST_RELAY=true \
+      cargo test local_relay::tests::compiled_flag_matches_expected -- --ignored --nocapture
     BUZZ_BUILD_AGENT_ACCESS_OWNER_ONLY=1 \
       BUZZ_TEST_EXPECTED_AGENT_ACCESS_OWNER_ONLY=true \
       cargo test --lib
@@ -241,6 +251,60 @@ desktop-tauri-test-compiled-flags: _ensure-sidecar-stubs
       BUZZ_TEST_EXPECTED_AGENT_ACCESS_OWNER_ONLY=true \
       cargo test compiled_policy_matches_expected -- --ignored --nocapture
     echo "Both compiled states verified."
+
+# Build/run the desktop against a machine-local relay (no remote community).
+# Compiles with BUZZ_BUILD_LOCALHOST_RELAY so the binary bakes ws://localhost:3000
+# and auto-connects on first run. Starts Docker services + relay first.
+desktop-localhost-relay *ARGS: bootstrap _ensure-sidecar-stubs _ensure-migrations
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export PATH="{{justfile_directory()}}/bin:$PATH"
+    cargo build -p buzz-relay -p buzz-acp -p buzz-agent -p buzz-backend-kubernetes -p buzz-dev-mcp -p buzz-cli -p git-credential-nostr
+    TARGET=$(rustc -vV | sed -n 's|host: ||p')
+    TARGET_DIR=$(cargo metadata --format-version 1 --no-deps | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).target_directory")
+    for bin in buzz-acp buzz-agent buzz-backend-kubernetes buzz-dev-mcp git-credential-nostr buzz buzz-relay; do
+        cp "${TARGET_DIR}/debug/${bin}" "desktop/src-tauri/binaries/${bin}-${TARGET}"
+        chmod +x "desktop/src-tauri/binaries/${bin}-${TARGET}"
+    done
+    export BUZZ_LOCALHOST_RELAY_BIN="${TARGET_DIR}/debug/buzz-relay"
+    if ! curl -sf -o /dev/null http://127.0.0.1:3000/_readiness; then
+        ./scripts/start-relay-for-tests.sh
+    fi
+    cd {{desktop_dir}}
+    [[ -d node_modules ]] || pnpm install
+    unset BUZZ_PRIVATE_KEY BUZZ_SHARE_IDENTITY
+    source ../scripts/instance-env.sh
+    export BUZZ_BUILD_LOCALHOST_RELAY=1
+    export BUZZ_RELAY_URL="${BUZZ_RELAY_URL:-ws://localhost:3000}"
+    export BUZZ_DEV_KEYRING_SERVICE="buzz-desktop-dev.${BUZZ_INSTANCE_SLUG:-main}"
+    LOCALHOST_TAURI_CONFIG="src-tauri/tauri.localhost-relay.conf.json"
+    echo "Starting localhost-relay desktop on Vite port ${BUZZ_VITE_PORT} → ${BUZZ_RELAY_URL}"
+    pnpm exec tauri dev --config "$BUZZ_TAURI_CONFIG" --config "$LOCALHOST_TAURI_CONFIG" {{ARGS}}
+
+# Unsigned local package that ships buzz-relay as an externalBin sidecar.
+# Compiles with BUZZ_BUILD_LOCALHOST_RELAY so the desktop bakes loopback defaults.
+# Pass a rustc target triple to cross-build; omit for the host triple.
+desktop-localhost-relay-build target="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export PATH="{{justfile_directory()}}/bin:$PATH"
+    export BUZZ_BUILD_LOCALHOST_RELAY=1
+    HOST=$(rustc -vV | sed -n 's|host: ||p')
+    TARGET="{{target}}"
+    BUILD_PKGS=(-p buzz-relay -p buzz-acp -p buzz-agent -p buzz-backend-kubernetes -p buzz-dev-mcp -p buzz-cli -p git-credential-nostr)
+    EXTRA_ARGS=(--config src-tauri/tauri.localhost-relay.conf.json)
+    if [[ -n "$TARGET" && "$TARGET" != "$HOST" ]]; then
+        cargo build --release --target "$TARGET" "${BUILD_PKGS[@]}"
+        BUZZ_BUILD_LOCALHOST_RELAY=1 ./scripts/bundle-sidecars.sh "$TARGET"
+        EXTRA_ARGS+=(--target "$TARGET")
+    else
+        cargo build --release "${BUILD_PKGS[@]}"
+        # No arg → bundle-sidecars reads target/release (not target/<triple>/release).
+        BUZZ_BUILD_LOCALHOST_RELAY=1 ./scripts/bundle-sidecars.sh
+    fi
+    cd {{desktop_dir}}
+    [[ -d node_modules ]] || pnpm install
+    pnpm exec tauri build "${EXTRA_ARGS[@]}"
 
 # Build the full desktop Tauri app locally (unsigned, for testing)
 # Sidecar binary list must stay in sync with _ensure-sidecar-stubs above.
