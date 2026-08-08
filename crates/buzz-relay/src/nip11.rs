@@ -43,6 +43,9 @@ pub struct RelayInfo {
     /// NIP-PL executor descriptor. Present only when push delivery is configured.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub push: Option<serde_json::Value>,
+    /// Per-community DM policy (kind:9034). Omitted when the host is unbound.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dm_policy: Option<Nip11DmPolicy>,
     /// URL of the relay software repository.
     pub software: String,
     /// Relay software version string.
@@ -55,6 +58,39 @@ pub struct RelayInfo {
     /// Relay's own signing pubkey (NIP-11 `self` field, NIP-43).
     #[serde(rename = "self", skip_serializing_if = "Option::is_none")]
     pub relay_self: Option<String>,
+}
+
+/// Community DM policy advertised in NIP-11 (`dm_policy`).
+///
+/// Field names match `communities` columns / kind:9034 tags. Nullable caps are
+/// omitted when unlimited / legacy-default.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Nip11DmPolicy {
+    /// Whether 1:1 DMs are allowed.
+    pub dm_1_1_enabled: bool,
+    /// Whether group DMs (>2 identities) are allowed.
+    pub dm_group_enabled: bool,
+    /// Max identities in a group DM. Omitted when using the legacy cap of 9.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dm_group_max_identities: Option<i32>,
+    /// Max group-DM messages per identity per period. Omitted when unlimited.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dm_group_credit_limit: Option<i32>,
+    /// `"day"` / `"week"` / `"month"`. Omitted when unlimited.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dm_group_credit_period: Option<String>,
+}
+
+impl From<buzz_db::CommunityDmPolicy> for Nip11DmPolicy {
+    fn from(policy: buzz_db::CommunityDmPolicy) -> Self {
+        Self {
+            dm_1_1_enabled: policy.dm_1_1_enabled,
+            dm_group_enabled: policy.dm_group_enabled,
+            dm_group_max_identities: policy.dm_group_max_identities,
+            dm_group_credit_limit: policy.dm_group_credit_limit,
+            dm_group_credit_period: policy.dm_group_credit_period,
+        }
+    }
 }
 
 /// Protocol and resource limits advertised in the NIP-11 document.
@@ -169,6 +205,7 @@ impl RelayInfo {
             limitation: Some(relay_limitation(max_message_length)),
             pairing_relay_url: pairing_relay_url.map(str::to_string),
             relay_self: relay_self.map(|s| s.to_string()),
+            dm_policy: None,
         }
     }
 }
@@ -267,6 +304,7 @@ pub(crate) async fn nip11_document(state: &crate::state::AppState, raw_host: &st
             .push("nip-pl".to_string());
         info.push = Some(push);
     }
+    info.dm_policy = dm_policy_for_host(state, raw_host).await;
     info
 }
 
@@ -289,6 +327,24 @@ async fn workspace_icon_for_host(state: &crate::state::AppState, raw_host: &str)
         .await
         .ok()
         .flatten()
+}
+
+/// Host-scoped DM policy for NIP-11. Fails open to `None` on unbound hosts or
+/// lookup errors so NIP-11 stays available.
+async fn dm_policy_for_host(
+    state: &crate::state::AppState,
+    raw_host: &str,
+) -> Option<Nip11DmPolicy> {
+    let tenant = crate::tenant::bind_community(&state.db, raw_host)
+        .await
+        .ok()?;
+    state
+        .db
+        .get_community_dm_policy(tenant.community())
+        .await
+        .ok()
+        .flatten()
+        .map(Nip11DmPolicy::from)
 }
 
 /// Derives the two NIP-11 facts that depend on runtime config:

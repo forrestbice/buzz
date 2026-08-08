@@ -8,6 +8,8 @@ pub mod command_executor;
 pub mod community_provisioning;
 /// NIP-45 COUNT handler.
 pub mod count;
+/// Group-DM message credit enforcement (community `dm_group_credit_*`).
+pub mod dm_credits;
 /// EVENT handler — WS dispatcher → ingest pipeline → fan-out.
 pub mod event;
 /// NIP-IA identity archive request handler (kinds 9035–9036).
@@ -26,7 +28,7 @@ pub mod moderation_notices;
 pub mod product_feedback;
 #[allow(dead_code, missing_docs)]
 pub mod push_lease;
-/// NIP-43 relay membership admin command handler (kinds 9030–9032).
+/// NIP-43 relay membership admin command handler (kinds 9030–9034).
 pub mod relay_admin;
 /// NIP-56 report (kind:1984) validation + moderation queue persistence.
 pub mod report;

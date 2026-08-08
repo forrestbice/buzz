@@ -214,6 +214,28 @@ pub fn ip_rate_limit_key(ip: &IpAddr) -> String {
     format!("buzz:ratelimit:ip:{}:conn", ip)
 }
 
+/// Redis key for group-DM message credits:
+/// `buzz:{community}:dm_credits:{period}:{pubkey_hex}`.
+///
+/// Community-prefixed: the same pubkey in two communities has independent
+/// allowances. `period` is `day`, `week`, or `month`.
+pub fn dm_credit_key(community: &str, period: &str, pubkey_hex: &str) -> String {
+    format!("buzz:{community}:dm_credits:{period}:{pubkey_hex}")
+}
+
+/// Fixed-window length for a DM credit period, in seconds.
+///
+/// `month` is 30 days (2_592_000s), matching the existing rate-limiter fixed
+/// window rather than calendar months.
+pub fn dm_credit_window_secs(period: &str) -> Option<u64> {
+    match period {
+        "day" => Some(86_400),
+        "week" => Some(604_800),
+        "month" => Some(2_592_000),
+        _ => None,
+    }
+}
+
 /// Always-allow rate limiter for unit tests.
 #[cfg(any(test, feature = "test-utils"))]
 pub struct AlwaysAllowRateLimiter;
@@ -310,6 +332,32 @@ mod tests {
         // IP fence stays operator-global — no community in the key.
         let ip = IpAddr::V4(Ipv4Addr::new(192, 168, 1, 1));
         assert_eq!(ip_rate_limit_key(&ip), "buzz:ratelimit:ip:192.168.1.1:conn");
+    }
+
+    #[test]
+    fn dm_credit_key_is_community_and_period_scoped() {
+        let key = dm_credit_key("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "week", "abc");
+        assert_eq!(
+            key,
+            "buzz:aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee:dm_credits:week:abc"
+        );
+        assert_ne!(
+            dm_credit_key("community-a", "day", "pk"),
+            dm_credit_key("community-b", "day", "pk"),
+        );
+        assert_ne!(
+            dm_credit_key("community-a", "day", "pk"),
+            dm_credit_key("community-a", "week", "pk"),
+        );
+    }
+
+    #[test]
+    fn dm_credit_window_secs_accepts_known_periods() {
+        assert_eq!(dm_credit_window_secs("day"), Some(86_400));
+        assert_eq!(dm_credit_window_secs("week"), Some(604_800));
+        assert_eq!(dm_credit_window_secs("month"), Some(2_592_000));
+        assert_eq!(dm_credit_window_secs("year"), None);
+        assert_eq!(dm_credit_window_secs(""), None);
     }
 
     #[tokio::test]

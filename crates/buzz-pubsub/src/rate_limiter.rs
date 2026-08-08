@@ -94,6 +94,18 @@ impl RedisRateLimiter {
     pub fn new(pool: deadpool_redis::Pool) -> Self {
         Self { pool }
     }
+
+    /// Increment an arbitrary Redis key with the same atomic INCR+EXPIRE script
+    /// used by [`RateLimiter`]. Used for community DM credit windows whose key
+    /// shape is not a [`LimitType`] suffix.
+    pub async fn check_and_increment_key(
+        &self,
+        key: &str,
+        window_secs: u64,
+        limit: u64,
+    ) -> Result<RateLimitResult, AuthError> {
+        run_rate_limit(&self.pool, key, window_secs, limit).await
+    }
 }
 
 impl RateLimiter for RedisRateLimiter {

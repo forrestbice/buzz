@@ -39,7 +39,8 @@ pub use nip98_replay::{
     MAX_REPLAY_TTL_SECS,
 };
 pub use rate_limit::{
-    ip_rate_limit_key, rate_limit_key, LimitType, RateLimitConfig, RateLimitResult, RateLimiter,
+    dm_credit_key, dm_credit_window_secs, ip_rate_limit_key, rate_limit_key, LimitType,
+    RateLimitConfig, RateLimitResult, RateLimiter,
 };
 pub use scope::{parse_scopes, Scope};
 

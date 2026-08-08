@@ -11,6 +11,7 @@ import {
   FlaskConical,
   Keyboard,
   LayoutTemplate,
+  MessageCircle,
   MessagesSquare,
   MonitorCog,
   Moon,
@@ -89,6 +90,7 @@ import { NotificationSettingsCard } from "./NotificationSettingsCard";
 import { PreventSleepSettingsCard } from "./PreventSleepSettingsCard";
 import { AgentDefaultsSettingsCard } from "./AgentDefaultsSettingsCard";
 import { HostedCommunitiesSettingsCard } from "./HostedCommunitiesSettingsCard";
+import { DmPolicySettingsCard } from "./DmPolicySettingsCard";
 import { SettingsOptionGroup, SettingsOptionRow } from "./SettingsOptionGroup";
 import { ProfileSettingsCard } from "./ProfileSettingsCard";
 import { UpdateChecker } from "../UpdateChecker";
@@ -106,6 +108,7 @@ export type SettingsSection =
   | "appearance"
   | "shortcuts"
   | "hosted-communities"
+  | "dm-policy"
   | "community-members"
   | "moderation"
   | "custom-emoji"
@@ -126,6 +129,7 @@ const SETTINGS_SECTION_VALUES: readonly SettingsSection[] = [
   "appearance",
   "shortcuts",
   "hosted-communities",
+  "dm-policy",
   "community-members",
   "moderation",
   "custom-emoji",
@@ -216,6 +220,11 @@ export const settingsSections: SettingsSectionDescriptor[] = [
     value: "hosted-communities",
     label: "Hosted communities",
     icon: MessagesSquare,
+  },
+  {
+    value: "dm-policy",
+    label: "DM policy",
+    icon: MessageCircle,
   },
   {
     value: "community-members",
@@ -970,6 +979,8 @@ export function renderSettingsSection(
       return <KeyboardShortcutsCard />;
     case "hosted-communities":
       return <HostedCommunitiesSettingsCard />;
+    case "dm-policy":
+      return <DmPolicySettingsCard />;
     case "community-members":
       return (
         <CommunityMembersSettingsCard currentPubkey={props.currentPubkey} />

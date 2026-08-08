@@ -34,7 +34,7 @@ use buzz_core::kind::{
     KIND_STREAM_MESSAGE_SCHEDULED, KIND_STREAM_MESSAGE_V2, KIND_STREAM_REMINDER, KIND_TEAM,
     KIND_TEAM_CATALOG, KIND_TEXT_NOTE, KIND_USER_STATUS, KIND_WORKFLOW_DEF, KIND_WORKFLOW_TRIGGER,
     RELAY_ADMIN_ADD_MEMBER, RELAY_ADMIN_CHANGE_ROLE, RELAY_ADMIN_REMOVE_MEMBER,
-    RELAY_ADMIN_SET_WORKSPACE_PROFILE,
+    RELAY_ADMIN_SET_DM_POLICY, RELAY_ADMIN_SET_WORKSPACE_PROFILE,
 };
 use buzz_core::tenant::TenantContext;
 use buzz_core::verification::verify_event;
@@ -376,11 +376,12 @@ fn required_scope_for_kind(kind: u32, event: &Event) -> Result<Scope, &'static s
             Ok(Scope::AdminChannels)
         }
         // NIP-43: relay membership admin commands (9030–9032) + Buzz
-        // workspace-profile command (9033).
+        // workspace-profile (9033) and DM-policy (9034) commands.
         k if k == RELAY_ADMIN_ADD_MEMBER
             || k == RELAY_ADMIN_REMOVE_MEMBER
             || k == RELAY_ADMIN_CHANGE_ROLE
-            || k == RELAY_ADMIN_SET_WORKSPACE_PROFILE =>
+            || k == RELAY_ADMIN_SET_WORKSPACE_PROFILE
+            || k == RELAY_ADMIN_SET_DM_POLICY =>
         {
             Ok(Scope::AdminUsers)
         }
@@ -576,6 +577,7 @@ pub(crate) fn is_global_only_kind(kind: u32) -> bool {
             | RELAY_ADMIN_REMOVE_MEMBER
             | RELAY_ADMIN_CHANGE_ROLE
             | RELAY_ADMIN_SET_WORKSPACE_PROFILE
+            | RELAY_ADMIN_SET_DM_POLICY
             | KIND_NIP43_LEAVE_REQUEST
             // NIP-IA: identity archive/unarchive requests drive relay-global
             // archive state (8002/8003/13535) and are audited as global request
@@ -2094,10 +2096,10 @@ async fn ingest_event_inner(
     // is the durable backstop the fan-out's best-effort delivery relies on.
     // Moderation commands enforce bans inside their handler and remain exempt
     // here only so timeouts do not disarm the tool used to lift them. Relay-admin
-    // commands (9030–9033) are exempt for the same reason — a timed-out admin
-    // must still be able to administer the roster — and likewise enforce the
-    // durable ban inside `relay_admin::handle_relay_admin_event`. Any kind added
-    // to this exemption owes the same handler-local ban check.
+    // commands (9030–9034) are exempt for the same reason — a timed-out admin
+    // must still be able to administer the roster / DM policy — and likewise
+    // enforce the durable ban inside `relay_admin::handle_relay_admin_event`.
+    // Any kind added to this exemption owes the same handler-local ban check.
     //
     // Scope: this gate checks the *authoring* pubkey only, with no NIP-OA
     // owner→agent cascade. That cascade lives at the auth seam for bans, where
@@ -2719,6 +2721,11 @@ async fn ingest_event_inner(
         validate_link_preview_tags(&event, &tenant_media_base)
             .map_err(|e| IngestError::Rejected(format!("invalid: {e}")))?;
     }
+    if super::dm_credits::is_credit_counted_kind(kind_u32) {
+        if let Some(row) = channel_row.as_ref() {
+            super::dm_credits::enforce_group_dm_credits(tenant, state, auth.pubkey(), row).await?;
+        }
+    }
 
     let imeta_tags: Vec<Vec<String>> = event
         .tags
@@ -3225,6 +3232,17 @@ mod tests {
                 "kind {kind} must not require an h tag"
             );
         }
+    }
+
+    #[test]
+    fn dm_policy_admin_command_is_global_only_and_admin_scoped() {
+        let dummy = make_dummy_event();
+        assert!(is_global_only_kind(RELAY_ADMIN_SET_DM_POLICY));
+        assert!(!requires_h_channel_scope(RELAY_ADMIN_SET_DM_POLICY));
+        assert_eq!(
+            required_scope_for_kind(RELAY_ADMIN_SET_DM_POLICY, &dummy).unwrap(),
+            Scope::AdminUsers,
+        );
     }
 
     #[test]

@@ -548,6 +548,40 @@ impl Default for DbConfig {
     }
 }
 
+/// Per-community DM policy stored on `communities` (kind:9034 / migration 0029).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommunityDmPolicy {
+    /// Whether 1:1 DMs are allowed.
+    pub dm_1_1_enabled: bool,
+    /// Whether group DMs (>2 identities) are allowed.
+    pub dm_group_enabled: bool,
+    /// Max identities in a group DM. `None` = legacy hard cap of 9.
+    pub dm_group_max_identities: Option<i32>,
+    /// Max group-DM messages a sender may send per period. `None` = unlimited.
+    pub dm_group_credit_limit: Option<i32>,
+    /// Credit window: `"day"`, `"week"`, or `"month"`. Required when limit is set.
+    pub dm_group_credit_period: Option<String>,
+}
+
+impl Default for CommunityDmPolicy {
+    fn default() -> Self {
+        Self {
+            dm_1_1_enabled: true,
+            dm_group_enabled: true,
+            dm_group_max_identities: None,
+            dm_group_credit_limit: None,
+            dm_group_credit_period: None,
+        }
+    }
+}
+
+impl CommunityDmPolicy {
+    /// Returns `true` when group-DM message credits are enforced.
+    pub fn group_dm_credits_enabled(&self) -> bool {
+        self.dm_group_credit_limit.is_some() && self.dm_group_credit_period.is_some()
+    }
+}
+
 /// Community host-map row returned by [`Db::lookup_community_by_host`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommunityRecord {
@@ -1356,6 +1390,70 @@ impl Db {
         )
         .bind(community_id.as_uuid())
         .bind(icon)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Returns the community's DM policy (kind:9034 / migration 0029).
+    ///
+    /// Missing community rows return [`None`]. Defaults after migration are
+    /// both DM toggles enabled and all caps/credits unlimited (`NULL`).
+    pub async fn get_community_dm_policy(
+        &self,
+        community_id: CommunityId,
+    ) -> Result<Option<CommunityDmPolicy>> {
+        let row = sqlx::query(
+            r#"
+            SELECT dm_1_1_enabled, dm_group_enabled, dm_group_max_identities,
+                   dm_group_credit_limit, dm_group_credit_period
+            FROM communities
+            WHERE id = $1
+            "#,
+        )
+        .bind(community_id.as_uuid())
+        .fetch_optional(&self.pool)
+        .await?;
+
+        row.map(|row| {
+            Ok(CommunityDmPolicy {
+                dm_1_1_enabled: row.try_get("dm_1_1_enabled")?,
+                dm_group_enabled: row.try_get("dm_group_enabled")?,
+                dm_group_max_identities: row.try_get("dm_group_max_identities")?,
+                dm_group_credit_limit: row.try_get("dm_group_credit_limit")?,
+                dm_group_credit_period: row.try_get("dm_group_credit_period")?,
+            })
+        })
+        .transpose()
+    }
+
+    /// Replaces the community's DM policy with `policy`.
+    ///
+    /// Callers must pass a fully merged row (partial updates happen above this
+    /// layer). Database CHECK constraints enforce period enum, limit/period
+    /// pairing, and minimums.
+    pub async fn set_community_dm_policy(
+        &self,
+        community_id: CommunityId,
+        policy: &CommunityDmPolicy,
+    ) -> Result<()> {
+        sqlx::query(
+            r#"
+            UPDATE communities
+            SET dm_1_1_enabled = $2,
+                dm_group_enabled = $3,
+                dm_group_max_identities = $4,
+                dm_group_credit_limit = $5,
+                dm_group_credit_period = $6
+            WHERE id = $1
+            "#,
+        )
+        .bind(community_id.as_uuid())
+        .bind(policy.dm_1_1_enabled)
+        .bind(policy.dm_group_enabled)
+        .bind(policy.dm_group_max_identities)
+        .bind(policy.dm_group_credit_limit)
+        .bind(policy.dm_group_credit_period.as_deref())
         .execute(&self.pool)
         .await?;
         Ok(())

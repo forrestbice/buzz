@@ -561,7 +561,7 @@ mod tests {
         let mut migrations: Vec<_> = MIGRATOR.iter().collect();
         migrations.sort_by_key(|migration| migration.version);
 
-        assert_eq!(migrations.len(), 28);
+        assert_eq!(migrations.len(), 29);
         assert_eq!(migrations[0].version, 1);
         assert_eq!(&*migrations[0].description, "initial schema");
         assert!(migrations[0]
@@ -946,6 +946,20 @@ mod tests {
             long_reactions.contains("ALTER TABLE reactions ALTER COLUMN emoji TYPE VARCHAR(66)")
         );
         assert!(desired_schema.contains("emoji               VARCHAR(66) NOT NULL"));
+
+        // Community DM policy (0029): additive columns on `communities`, never
+        // folded into 0001 — same brownfield checksum rule as the icon column.
+        assert_eq!(migrations[28].version, 29);
+        let dm_policy = migrations[28].sql.as_str();
+        assert!(dm_policy.contains("ADD COLUMN dm_1_1_enabled"));
+        assert!(dm_policy.contains("ADD COLUMN dm_group_enabled"));
+        assert!(dm_policy.contains("ADD COLUMN dm_group_max_identities"));
+        assert!(dm_policy.contains("ADD COLUMN dm_group_credit_limit"));
+        assert!(dm_policy.contains("ADD COLUMN dm_group_credit_period"));
+        assert!(dm_policy.contains("chk_communities_dm_group_credit_pair"));
+        assert!(desired_schema.contains("dm_group_credit_limit"));
+        assert!(desired_schema.contains("dm_group_credit_period"));
+        assert!(!migrations[0].sql.as_str().contains("dm_group_credit_limit"));
     }
 
     #[test]

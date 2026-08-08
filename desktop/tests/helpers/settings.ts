@@ -10,6 +10,7 @@ type SettingsSection =
   | "appearance"
   | "shortcuts"
   | "hosted-communities"
+  | "dm-policy"
   | "tokens"
   | "community-members"
   | "mobile"

@@ -199,6 +199,7 @@ test("hides Invites settings on open relays", async ({ page }) => {
   await expect(page.getByTestId("settings-nav-community-members")).toHaveCount(
     0,
   );
+  await expect(page.getByTestId("settings-nav-dm-policy")).toHaveCount(0);
 });
 
 test("leaving a channel from the context menu never freezes the app", async ({

@@ -1,7 +1,7 @@
 //! Regression test for the NIP-43 relay-admin durable-ban bypass
 //! (BUZZ-SEC-007 class, reported 2026-07-27).
 //!
-//! `ingest_event` exempts relay-admin kinds 9030-9033 from its durable
+//! `ingest_event` exempts relay-admin kinds 9030-9034 from its durable
 //! write-path restriction gate so a *timed out* admin keeps its administrative
 //! capability. That exemption was ban-blind, so a **banned** admin could still
 //! add/remove relay members and change the workspace icon via signed NIP-98
@@ -121,8 +121,8 @@ async fn seed(p: &sqlx::Pool<sqlx::Postgres>, cid: Uuid, keys: &Keys, role: &str
 /// Post-fix regression bar.
 ///
 /// Asserts the full contract rather than just "the exploit stopped":
-/// - banned admin: 403 + exact `blocked:` prefix on 9030/9031/9033, and a
-///   banned *owner* likewise on 9032 (owner-only kind), covering all four
+/// - banned admin: 403 + exact `blocked:` prefix on 9030/9031/9033/9034, and a
+///   banned *owner* likewise on 9032 (owner-only kind), covering all five
 ///   exempt kinds,
 /// - no roster, role, or icon mutation from any of those attempts,
 /// - a *timed-out* admin still reaches relay-admin authorization (the ingest
@@ -227,6 +227,15 @@ async fn banned_admin_is_refused_but_timed_out_admin_still_administers() {
             "9033 icon",
         ),
         (
+            &banned_admin,
+            9034u16,
+            vec![
+                Tag::parse(["dm_group_credit_limit", "1"]).unwrap(),
+                Tag::parse(["dm_group_credit_period", "day"]).unwrap(),
+            ],
+            "9034 dm policy",
+        ),
+        (
             &banned_owner,
             9032u16,
             vec![
@@ -288,6 +297,17 @@ async fn banned_admin_is_refused_but_timed_out_admin_still_administers() {
     assert!(
         icon.is_none(),
         "9033: banned admin must not change the workspace icon, got {icon:?}"
+    );
+    let credit_limit: Option<i32> = sqlx::query_scalar(
+        "SELECT dm_group_credit_limit FROM communities WHERE id=$1",
+    )
+    .bind(cid)
+    .fetch_one(&p)
+    .await
+    .unwrap();
+    assert!(
+        credit_limit.is_none(),
+        "9034: banned admin must not change DM credit limit, got {credit_limit:?}"
     );
 
     // ── Timed-out admin: still administers (ingest exemption preserved). ──
