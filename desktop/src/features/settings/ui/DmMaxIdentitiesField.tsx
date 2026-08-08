@@ -4,6 +4,7 @@ import { toast } from "sonner";
 
 import { useCommunities } from "@/features/communities/useCommunities";
 import {
+  communityDmPolicyQueryKey,
   defaultCommunityDmPolicy,
   effectiveDmGroupMaxIdentities,
   fetchCommunityDmPolicy,
@@ -15,8 +16,7 @@ import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { SettingsOptionGroup, SettingsOptionRow } from "./SettingsOptionGroup";
 
-export const communityDmPolicyQueryKey = (relayUrl: string) =>
-  ["communityDmPolicy", relayUrl] as const;
+export { communityDmPolicyQueryKey };
 
 function parseMaxInput(raw: string): number | null | "invalid" {
   const trimmed = raw.trim();

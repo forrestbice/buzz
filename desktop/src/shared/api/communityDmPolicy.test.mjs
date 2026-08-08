@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   defaultCommunityDmPolicy,
+  dmPolicyPatchTags,
   effectiveDmGroupMaxIdentities,
   LEGACY_DM_GROUP_MAX_IDENTITIES,
   maxOtherDmRecipients,
@@ -51,4 +52,20 @@ test("parseCommunityDmPolicy accepts NIP-11 payloads and ignores junk", () => {
       ?.dm_group_credit_period,
     null,
   );
+});
+
+test("dmPolicyPatchTags encodes enable toggles and omits unspecified fields", () => {
+  assert.deepEqual(
+    dmPolicyPatchTags({
+      dm_1_1_enabled: false,
+      dm_group_enabled: true,
+    }),
+    [
+      ["dm_1_1_enabled", "false"],
+      ["dm_group_enabled", "true"],
+    ],
+  );
+  assert.deepEqual(dmPolicyPatchTags({ dm_group_enabled: false }), [
+    ["dm_group_enabled", "false"],
+  ]);
 });

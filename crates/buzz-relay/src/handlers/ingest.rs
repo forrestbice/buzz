@@ -299,6 +299,46 @@ pub enum IngestError {
     Internal(String),
 }
 
+/// Human-visible DM message kinds that consume (or would consume) DM access.
+fn is_dm_content_kind(kind: u32) -> bool {
+    matches!(
+        kind,
+        KIND_STREAM_MESSAGE
+            | KIND_STREAM_MESSAGE_V2
+            | KIND_STREAM_MESSAGE_EDIT
+            | KIND_STREAM_MESSAGE_DIFF
+            | KIND_FORUM_POST
+            | KIND_FORUM_COMMENT
+    )
+}
+
+/// Reject DM message ingest when the community has disabled that DM type.
+async fn enforce_dm_message_policy(
+    tenant: &TenantContext,
+    state: &AppState,
+    channel_id: Uuid,
+    channel: &buzz_db::channel::ChannelRecord,
+    kind: u32,
+) -> Result<(), IngestError> {
+    if channel.channel_type != "dm" || !is_dm_content_kind(kind) {
+        return Ok(());
+    }
+    let policy = state
+        .db
+        .get_community_dm_policy(tenant.community())
+        .await
+        .map_err(|e| IngestError::Internal(format!("error: dm policy: {e}")))?;
+    let member_count = state
+        .db
+        .get_member_count(tenant.community(), channel_id)
+        .await
+        .map_err(|e| IngestError::Internal(format!("error: dm member count: {e}")))?;
+    policy
+        .allows_message(member_count)
+        .map_err(|msg| IngestError::Rejected(format!("forbidden: {msg}")))?;
+    Ok(())
+}
+
 fn map_relay_admin_error(error: super::relay_admin::RelayAdminError) -> IngestError {
     use super::relay_admin::RelayAdminError;
     match error {
@@ -2302,6 +2342,10 @@ async fn ingest_event_inner(
                 state_for_request(tenant, auth.pubkey()),
             );
             auth_result.map_err(IngestError::Rejected)?;
+        }
+
+        if let Some(row) = channel_row.as_ref() {
+            enforce_dm_message_policy(tenant, state, ch_id, row, kind_u32).await?;
         }
     }
 

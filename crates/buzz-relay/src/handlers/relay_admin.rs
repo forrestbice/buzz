@@ -871,6 +871,30 @@ mod tests {
     }
 
     #[test]
+    fn dm_policy_enable_toggles_parse_and_reject_invalid_bool() {
+        let event = make_test_event(
+            9034,
+            vec![
+                vec!["dm_1_1_enabled", "false"],
+                vec!["dm_group_enabled", "true"],
+            ],
+        );
+        let patch = parse_dm_policy_patch(&event).expect("parse");
+        assert_eq!(patch.dm_1_1_enabled, Some(false));
+        assert_eq!(patch.dm_group_enabled, Some(true));
+        assert!(patch.dm_group_max_identities.is_none());
+
+        let omitted = make_test_event(9034, vec![vec!["dm_group_enabled", "false"]]);
+        let omitted_patch = parse_dm_policy_patch(&omitted).expect("parse");
+        assert!(omitted_patch.dm_1_1_enabled.is_none());
+        assert_eq!(omitted_patch.dm_group_enabled, Some(false));
+
+        let bad = make_test_event(9034, vec![vec!["dm_1_1_enabled", "yes"]]);
+        let err = parse_dm_policy_patch(&bad).unwrap_err();
+        assert!(err.contains("dm_1_1_enabled"));
+    }
+
+    #[test]
     fn workspace_icon_rejects_oversized() {
         let long_url = format!("https://example.com/{}.png", "a".repeat(2048));
         assert!(validate_workspace_icon(&long_url).is_err());

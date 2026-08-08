@@ -309,6 +309,23 @@ fn map_open_dm_error(e: DbError) -> IngestError {
     }
 }
 
+/// Reject DM open / add-member when the community has disabled that DM type.
+async fn enforce_dm_open_policy(
+    tenant: &TenantContext,
+    state: &Arc<AppState>,
+    identity_count: usize,
+) -> Result<(), IngestError> {
+    let policy = state
+        .db
+        .get_community_dm_policy(tenant.community())
+        .await
+        .map_err(|e| IngestError::Internal(format!("error: dm policy: {e}")))?;
+    policy
+        .allows_open(identity_count)
+        .map_err(|msg| IngestError::Rejected(format!("forbidden: {msg}")))?;
+    Ok(())
+}
+
 /// Compute SHA-256 hash of a string, returning raw bytes.
 fn compute_definition_hash(json_str: &str) -> Vec<u8> {
     Sha256::digest(json_str.as_bytes()).to_vec()
@@ -348,6 +365,8 @@ async fn handle_dm_open(
             all_bytes.push(ob.clone());
         }
     }
+
+    enforce_dm_open_policy(tenant, state, all_bytes.len()).await?;
 
     // Persist the command event (idempotency) — returns open transaction
     let tx = match persist_command_event(state, tenant, event, None).await? {
@@ -503,7 +522,8 @@ async fn handle_dm_add_member(
         }
     }
 
-    // 5. Enforce community max identities (NULL config = legacy 9)
+    // 5. Enforce community max identities (NULL config = legacy 9) and
+    // 1:1 / group enable toggles.
     let max = state
         .db
         .community_dm_max_identities(tenant.community())
@@ -514,6 +534,7 @@ async fn handle_dm_add_member(
             "invalid: this community allows at most {max} identities in a DM"
         )));
     }
+    enforce_dm_open_policy(tenant, state, all_bytes.len()).await?;
 
     // Persist the command event — returns open transaction
     let tx = match persist_command_event(state, tenant, event, None).await? {

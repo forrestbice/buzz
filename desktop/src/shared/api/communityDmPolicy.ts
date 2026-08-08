@@ -47,6 +47,10 @@ export function defaultCommunityDmPolicy(): CommunityDmPolicy {
   };
 }
 
+export function communityDmPolicyQueryKey(relayUrl: string) {
+  return ["communityDmPolicy", relayUrl] as const;
+}
+
 export function effectiveDmGroupMaxIdentities(
   policy: CommunityDmPolicy | null | undefined,
 ): number {
@@ -110,12 +114,8 @@ function tagValue(value: boolean | number | string | null): string {
   return String(value);
 }
 
-/**
- * Publish a kind:9034 partial update. Requires relay admin/owner role.
- */
-export async function setCommunityDmPolicy(
-  patch: CommunityDmPolicyPatch,
-): Promise<void> {
+/** Kind:9034 tags for a partial update. `null` serializes as "" (clear). */
+export function dmPolicyPatchTags(patch: CommunityDmPolicyPatch): string[][] {
   const tags: string[][] = [];
   if (patch.dm_1_1_enabled !== undefined) {
     tags.push(["dm_1_1_enabled", tagValue(patch.dm_1_1_enabled)]);
@@ -138,6 +138,17 @@ export async function setCommunityDmPolicy(
       tagValue(patch.dm_group_credit_period),
     ]);
   }
+  return tags;
+}
+
+/**
+ * Publish a kind:9034 partial update. Requires relay admin/owner role.
+ */
+export async function setCommunityDmPolicy(
+  patch: CommunityDmPolicyPatch,
+): Promise<void> {
+  const tags = dmPolicyPatchTags(patch);
+  if (tags.length === 0) return;
   const event = await signRelayEvent({
     kind: KIND_SET_DM_POLICY,
     content: "",

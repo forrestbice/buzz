@@ -41,6 +41,40 @@ impl CommunityDmPolicy {
     pub fn effective_max_identities(&self) -> usize {
         effective_dm_max_identities(self.dm_group_max_identities)
     }
+
+    /// Whether opening a DM with `identity_count` participants is allowed.
+    ///
+    /// `identity_count` is the full set (caller + others). 2 = 1:1; >2 = group.
+    pub fn allows_open(&self, identity_count: usize) -> std::result::Result<(), String> {
+        if identity_count < 2 {
+            return Err("DM requires at least 2 identities".to_string());
+        }
+        if identity_count == 2 {
+            if !self.dm_1_1_enabled {
+                return Err("private messages are disabled in this community".to_string());
+            }
+            return Ok(());
+        }
+        if !self.dm_group_enabled {
+            return Err("group DMs are disabled in this community".to_string());
+        }
+        Ok(())
+    }
+
+    /// Whether sending a message in a DM with `member_count` active members is
+    /// allowed. Same 1:1 vs group split as [`Self::allows_open`].
+    pub fn allows_message(&self, member_count: i64) -> std::result::Result<(), String> {
+        if member_count <= 2 {
+            if !self.dm_1_1_enabled {
+                return Err("private messages are disabled in this community".to_string());
+            }
+            return Ok(());
+        }
+        if !self.dm_group_enabled {
+            return Err("group DMs are disabled in this community".to_string());
+        }
+        Ok(())
+    }
 }
 
 /// Partial update for kind:9034. `None` on a field means leave unchanged;
@@ -179,6 +213,59 @@ mod tests {
         .is_empty());
         assert!(!CommunityDmPolicyPatch {
             dm_group_max_identities: Some(None),
+            ..CommunityDmPolicyPatch::default()
+        }
+        .is_empty());
+    }
+
+    #[test]
+    fn default_allows_both_dm_types() {
+        let policy = CommunityDmPolicy::default();
+        assert!(policy.allows_open(2).is_ok());
+        assert!(policy.allows_open(3).is_ok());
+        assert!(policy.allows_message(2).is_ok());
+        assert!(policy.allows_message(5).is_ok());
+    }
+
+    #[test]
+    fn disabling_1_1_blocks_pairs_only() {
+        let policy = CommunityDmPolicy {
+            dm_1_1_enabled: false,
+            ..CommunityDmPolicy::default()
+        };
+        assert!(policy
+            .allows_open(2)
+            .unwrap_err()
+            .contains("private messages"));
+        assert!(policy
+            .allows_message(2)
+            .unwrap_err()
+            .contains("private messages"));
+        assert!(policy.allows_open(3).is_ok());
+        assert!(policy.allows_message(3).is_ok());
+    }
+
+    #[test]
+    fn disabling_group_blocks_groups_only() {
+        let policy = CommunityDmPolicy {
+            dm_group_enabled: false,
+            ..CommunityDmPolicy::default()
+        };
+        assert!(policy.allows_open(2).is_ok());
+        assert!(policy.allows_message(2).is_ok());
+        assert!(policy.allows_open(3).unwrap_err().contains("group DMs"));
+        assert!(policy.allows_message(4).unwrap_err().contains("group DMs"));
+    }
+
+    #[test]
+    fn boolean_patch_is_detected() {
+        assert!(!CommunityDmPolicyPatch {
+            dm_1_1_enabled: Some(false),
+            ..CommunityDmPolicyPatch::default()
+        }
+        .is_empty());
+        assert!(!CommunityDmPolicyPatch {
+            dm_group_enabled: Some(false),
             ..CommunityDmPolicyPatch::default()
         }
         .is_empty());
