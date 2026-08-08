@@ -302,6 +302,13 @@ fn decode_pubkey(hex_str: &str) -> Result<Vec<u8>, IngestError> {
     Ok(bytes)
 }
 
+fn map_open_dm_error(e: DbError) -> IngestError {
+    match e {
+        DbError::InvalidData(msg) => IngestError::Rejected(format!("invalid: {msg}")),
+        other => IngestError::Internal(format!("error: db open_dm: {other}")),
+    }
+}
+
 /// Compute SHA-256 hash of a string, returning raw bytes.
 fn compute_definition_hash(json_str: &str) -> Vec<u8> {
     Sha256::digest(json_str.as_bytes()).to_vec()
@@ -319,15 +326,12 @@ async fn handle_dm_open(
     // 1. Extract participant pubkeys from `p` tags
     let p_tags = extract_p_tags(event);
 
-    // 2. Validate: at least 1 other participant, max 8 others (9 total)
+    // 2. Validate: at least 1 other participant. Community max identities is
+    // enforced in `create_dm` so existing oversized DMs can still be re-opened
+    // after the cap is lowered.
     if p_tags.is_empty() {
         return Err(IngestError::Rejected(
             "invalid: pubkeys must contain at least 1 other participant".into(),
-        ));
-    }
-    if p_tags.len() > 8 {
-        return Err(IngestError::Rejected(
-            "invalid: pubkeys may contain at most 8 other participants (9 total)".into(),
         ));
     }
 
@@ -363,7 +367,7 @@ async fn handle_dm_open(
         .db
         .open_dm(tenant.community(), &all_refs, &self_bytes)
         .await
-        .map_err(|e| IngestError::Internal(format!("error: db open_dm: {e}")))?;
+        .map_err(map_open_dm_error)?;
 
     // Commit: event + mutation succeeded atomically.
     tx.commit()
@@ -499,11 +503,16 @@ async fn handle_dm_add_member(
         }
     }
 
-    // 5. Enforce max 9 participants
-    if all_bytes.len() > 9 {
-        return Err(IngestError::Rejected(
-            "invalid: DM supports at most 9 participants".into(),
-        ));
+    // 5. Enforce community max identities (NULL config = legacy 9)
+    let max = state
+        .db
+        .community_dm_max_identities(tenant.community())
+        .await
+        .map_err(|e| IngestError::Internal(format!("error: dm policy lookup: {e}")))?;
+    if all_bytes.len() > max {
+        return Err(IngestError::Rejected(format!(
+            "invalid: this community allows at most {max} identities in a DM"
+        )));
     }
 
     // Persist the command event — returns open transaction
@@ -524,7 +533,7 @@ async fn handle_dm_add_member(
         .db
         .open_dm(tenant.community(), &all_refs, &self_bytes)
         .await
-        .map_err(|e| IngestError::Internal(format!("error: db open_dm: {e}")))?;
+        .map_err(map_open_dm_error)?;
 
     // Commit: event + mutation succeeded atomically.
     tx.commit()

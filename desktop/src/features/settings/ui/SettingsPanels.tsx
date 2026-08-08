@@ -21,6 +21,7 @@ import {
   SunMoon,
   Ticket,
   UserRound,
+  Users,
   Volume2,
   type LucideIcon,
 } from "lucide-react";
@@ -30,6 +31,7 @@ import type {
 } from "@/features/notifications/hooks";
 import type { SoundName, SoundSlot } from "@/features/notifications/lib/sound";
 import { CommunityMembersSettingsCard } from "@/features/community-members/ui/CommunityMembersSettingsCard";
+import { DmPolicySettingsCard } from "./DmPolicySettingsCard";
 import { CustomEmojiSettingsCard } from "@/features/custom-emoji/ui/CustomEmojiSettingsCard";
 import { LocalArchiveSettingsCard } from "@/features/local-archive/ui/LocalArchiveSettingsCard";
 import {
@@ -107,6 +109,7 @@ export type SettingsSection =
   | "shortcuts"
   | "hosted-communities"
   | "community-members"
+  | "dm-policy"
   | "moderation"
   | "custom-emoji"
   | "local-archive"
@@ -127,6 +130,7 @@ const SETTINGS_SECTION_VALUES: readonly SettingsSection[] = [
   "shortcuts",
   "hosted-communities",
   "community-members",
+  "dm-policy",
   "moderation",
   "custom-emoji",
   "local-archive",
@@ -221,6 +225,11 @@ export const settingsSections: SettingsSectionDescriptor[] = [
     value: "community-members",
     label: "Invites",
     icon: Ticket,
+  },
+  {
+    value: "dm-policy",
+    label: "DM policy",
+    icon: Users,
   },
   {
     value: "moderation",
@@ -974,6 +983,8 @@ export function renderSettingsSection(
       return (
         <CommunityMembersSettingsCard currentPubkey={props.currentPubkey} />
       );
+    case "dm-policy":
+      return <DmPolicySettingsCard />;
     case "moderation":
       return <ModerationQueueCard />;
     case "custom-emoji":

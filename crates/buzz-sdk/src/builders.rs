@@ -1544,14 +1544,26 @@ pub fn build_workflow_approval(
     Ok(EventBuilder::new(Kind::Custom(kind as u16), note).tags(tags))
 }
 
-/// Build a DM open event (kind 41010).
+/// Build a DM open event (kind 41010) with the legacy max of 8 other pubkeys.
 ///
 /// `pubkeys` must be 1–8 hex-encoded pubkeys to include in the DM conversation.
+/// Use [`build_dm_open_with_max`] when the community configures a different cap.
 pub fn build_dm_open(pubkeys: &[&str]) -> Result<EventBuilder, SdkError> {
-    if pubkeys.is_empty() || pubkeys.len() > 8 {
-        return Err(SdkError::InvalidInput(
-            "dm open requires 1-8 pubkeys".into(),
-        ));
+    build_dm_open_with_max(pubkeys, 8)
+}
+
+/// Build a DM open event (kind 41010) with a caller-supplied other-participant cap.
+///
+/// `max_other_participants` is identities besides the opener (relay total =
+/// this value + 1). The community default when unset is 8 (9 total).
+pub fn build_dm_open_with_max(
+    pubkeys: &[&str],
+    max_other_participants: usize,
+) -> Result<EventBuilder, SdkError> {
+    if pubkeys.is_empty() || pubkeys.len() > max_other_participants {
+        return Err(SdkError::InvalidInput(format!(
+            "dm open requires 1-{max_other_participants} pubkeys"
+        )));
     }
     let mut tags = Vec::with_capacity(pubkeys.len());
     for pk in pubkeys {
@@ -3791,6 +3803,15 @@ mod tests {
         let pk = "a".repeat(64);
         let pks: Vec<&str> = vec![pk.as_str(); 9];
         let err = build_dm_open(&pks).unwrap_err();
+        assert!(matches!(err, SdkError::InvalidInput(_)));
+    }
+
+    #[test]
+    fn dm_open_with_max_allows_community_cap() {
+        let pk = "a".repeat(64);
+        let pks: Vec<&str> = vec![pk.as_str(); 2];
+        assert!(build_dm_open_with_max(&pks, 2).is_ok());
+        let err = build_dm_open_with_max(&pks, 1).unwrap_err();
         assert!(matches!(err, SdkError::InvalidInput(_)));
     }
 

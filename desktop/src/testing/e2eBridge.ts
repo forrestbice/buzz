@@ -197,6 +197,14 @@ type E2eConfig = {
       age_attestation_required: boolean;
       version: string;
     } | null;
+    /** Optional DM policy returned by NIP-11 `dm_policy`. */
+    dmPolicy?: {
+      dm_1_1_enabled?: boolean;
+      dm_group_enabled?: boolean;
+      dm_group_max_identities?: number | null;
+      dm_group_credit_limit?: number | null;
+      dm_group_credit_period?: "day" | "week" | "month" | null;
+    } | null;
     /** Delay Builderlab login completion so cancellation/retry UI can be tested. */
     builderlabLoginDelayMs?: number;
     /** Bound Builderlab Nostr identity. Null/omitted = not linked yet. */
@@ -9847,6 +9855,11 @@ function sendToMockSocket(args: {
       return;
     }
 
+    if (event.kind === 9034) {
+      sendWsText(socket.handler, ["OK", event.id, true, ""]);
+      return;
+    }
+
     if (event.kind === 30078) {
       sendWsText(socket.handler, ["OK", event.id, true, ""]);
       return;
@@ -11209,6 +11222,8 @@ export function maybeInstallE2eTauriMocks() {
         return;
       case "fetch_join_policy":
         return activeConfig?.mock?.joinPolicy ?? null;
+      case "fetch_community_dm_policy":
+        return activeConfig?.mock?.dmPolicy ?? null;
       case "fetch_link_preview_metadata": {
         const startBlockMs =
           activeConfig?.mock?.linkPreviewMetadataStartBlockMs ?? 0;

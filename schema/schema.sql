@@ -57,9 +57,29 @@ CREATE TABLE communities (
     -- Per-community workspace icon (NIP-11 `icon`), set via kind:9033.
     -- Added by migration 0003; kept here so desired-state applies match.
     icon            TEXT,
+    -- DM policy (kind:9034 / migration 0029). NULL max = legacy hard cap 9.
+    dm_1_1_enabled  BOOLEAN NOT NULL DEFAULT TRUE,
+    dm_group_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+    dm_group_max_identities INTEGER,
+    dm_group_credit_limit INTEGER,
+    dm_group_credit_period TEXT,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     archived_at     TIMESTAMPTZ,
-    CONSTRAINT chk_communities_id_not_nil CHECK (id <> '00000000-0000-0000-0000-000000000000'::uuid)
+    CONSTRAINT chk_communities_id_not_nil CHECK (id <> '00000000-0000-0000-0000-000000000000'::uuid),
+    CONSTRAINT chk_communities_dm_group_max_identities
+        CHECK (dm_group_max_identities IS NULL OR dm_group_max_identities >= 2),
+    CONSTRAINT chk_communities_dm_group_credit_period
+        CHECK (
+            dm_group_credit_period IS NULL
+            OR dm_group_credit_period IN ('day', 'week', 'month')
+        ),
+    CONSTRAINT chk_communities_dm_group_credit_limit_period
+        CHECK (
+            (dm_group_credit_limit IS NULL AND dm_group_credit_period IS NULL)
+            OR (dm_group_credit_limit IS NOT NULL AND dm_group_credit_period IS NOT NULL)
+        ),
+    CONSTRAINT chk_communities_dm_group_credit_limit_positive
+        CHECK (dm_group_credit_limit IS NULL OR dm_group_credit_limit >= 1)
 );
 
 CREATE UNIQUE INDEX idx_communities_host ON communities (lower(host));

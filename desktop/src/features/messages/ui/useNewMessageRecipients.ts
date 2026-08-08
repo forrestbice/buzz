@@ -63,10 +63,13 @@ function candidateWithAgentMetadata(
 export function useNewMessageRecipients({
   active,
   currentPubkey,
+  maxOtherRecipients = NEW_MESSAGE_RECIPIENT_LIMIT,
 }: {
   /** When false, the directory/agent queries stay idle. */
   active: boolean;
   currentPubkey?: string;
+  /** Community cap on other participants (legacy default 8). */
+  maxOtherRecipients?: number;
 }) {
   const [searchQuery, setSearchQuery] = React.useState("");
   const [directoryIdentityQuery, setDirectoryIdentityQuery] = React.useState<
@@ -77,8 +80,7 @@ export function useNewMessageRecipients({
   );
   const selectedUsersCountRef = React.useRef(0);
   const deferredSearchQuery = React.useDeferredValue(searchQuery.trim());
-  const hasReachedRecipientLimit =
-    selectedUsers.length >= NEW_MESSAGE_RECIPIENT_LIMIT;
+  const hasReachedRecipientLimit = selectedUsers.length >= maxOtherRecipients;
 
   const selectedPubkeys = React.useMemo(
     () => new Set(selectedUsers.map((user) => normalizePubkey(user.pubkey))),
@@ -277,7 +279,7 @@ export function useNewMessageRecipients({
 
   const selectUser = React.useCallback(
     (user: UserSearchResult) => {
-      if (selectedUsers.length >= NEW_MESSAGE_RECIPIENT_LIMIT) {
+      if (selectedUsers.length >= maxOtherRecipients) {
         return;
       }
 
@@ -295,7 +297,7 @@ export function useNewMessageRecipients({
       });
       setSearchQuery("");
     },
-    [selectedUsers.length],
+    [maxOtherRecipients, selectedUsers.length],
   );
 
   const removeUser = React.useCallback((pubkey: string) => {

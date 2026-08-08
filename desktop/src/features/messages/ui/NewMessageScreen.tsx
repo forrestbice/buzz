@@ -1,14 +1,21 @@
 import * as React from "react";
 
+import { useQuery } from "@tanstack/react-query";
+
 import { useAppNavigation } from "@/app/navigation/useAppNavigation";
 import {
   useOpenDmMutation,
   useUpsertCachedChannel,
 } from "@/features/channels/hooks";
+import { useCommunities } from "@/features/communities/useCommunities";
 import type { Channel } from "@/shared/api/types";
 import { useSendMessageMutation } from "@/features/messages/hooks";
 import { getKeyboardSearchSelection } from "@/features/profile/lib/userCandidateSearch";
 import { SelectedRecipientChip } from "@/features/profile/ui/SelectedRecipientChip";
+import {
+  fetchCommunityDmPolicy,
+  maxOtherDmRecipients,
+} from "@/shared/api/communityDmPolicy";
 import { useIdentityQuery } from "@/shared/api/hooks";
 import { normalizePubkey } from "@/shared/lib/pubkey";
 import { Popover, PopoverAnchor, PopoverContent } from "@/shared/ui/popover";
@@ -29,6 +36,16 @@ import {
 export function NewMessageScreen() {
   const identityQuery = useIdentityQuery();
   const currentPubkey = identityQuery.data?.pubkey;
+  const { activeCommunity } = useCommunities();
+  const dmPolicyQuery = useQuery({
+    queryKey: ["communityDmPolicy", activeCommunity?.relayUrl ?? ""],
+    queryFn: async () => {
+      const relayUrl = activeCommunity?.relayUrl;
+      if (!relayUrl) return null;
+      return fetchCommunityDmPolicy(relayUrl);
+    },
+    enabled: Boolean(activeCommunity?.relayUrl),
+  });
   const openDmMutation = useOpenDmMutation();
   const upsertCachedChannel = useUpsertCachedChannel();
   const sendMessageMutation = useSendMessageMutation(null, identityQuery.data);
@@ -67,7 +84,11 @@ export function NewMessageScreen() {
     selectUser,
     selectedUsers,
     setSearchQuery,
-  } = useNewMessageRecipients({ active: true, currentPubkey });
+  } = useNewMessageRecipients({
+    active: true,
+    currentPubkey,
+    maxOtherRecipients: maxOtherDmRecipients(dmPolicyQuery.data),
+  });
 
   const isSearchTransitionPending = searchQuery.trim() !== deferredSearchQuery;
   const visibleSearchResults =

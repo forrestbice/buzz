@@ -9,6 +9,7 @@ use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
 use crate::channel::ChannelRecord;
+use crate::community_policy::effective_dm_max_identities;
 use crate::error::{DbError, Result};
 use buzz_core::CommunityId;
 
@@ -36,6 +37,21 @@ pub struct DmParticipant {
     pub display_name: Option<String>,
     /// Member role string (always "member" for DMs).
     pub role: String,
+}
+
+async fn community_dm_max_identities(pool: &PgPool, community_id: CommunityId) -> Result<usize> {
+    let configured = sqlx::query_scalar::<_, Option<i32>>(
+        r#"
+        SELECT dm_group_max_identities
+        FROM communities
+        WHERE id = $1
+        "#,
+    )
+    .bind(community_id.as_uuid())
+    .fetch_optional(pool)
+    .await?
+    .flatten();
+    Ok(effective_dm_max_identities(configured))
 }
 
 // -- Pure helpers -------------------------------------------------------------
@@ -95,7 +111,8 @@ pub async fn find_dm_by_participants(
 /// existing one if a DM with the same participant set already exists.
 ///
 /// Rules:
-/// - `participants` must contain 2-9 entries (enforced here).
+/// - `participants` must contain at least 2 entries.
+/// - Size is capped by `communities.dm_group_max_identities`, or 9 when unset.
 /// - `created_by` must be one of the participants.
 /// - The operation is idempotent: same participant set -> same channel returned.
 pub async fn create_dm(
@@ -109,10 +126,11 @@ pub async fn create_dm(
             "DM requires at least 2 participants".to_string(),
         ));
     }
-    if participants.len() > 9 {
-        return Err(DbError::InvalidData(
-            "DM supports at most 9 participants".to_string(),
-        ));
+    let max = community_dm_max_identities(pool, community_id).await?;
+    if participants.len() > max {
+        return Err(DbError::InvalidData(format!(
+            "this community allows at most {max} identities in a DM"
+        )));
     }
     for pk in participants {
         if pk.len() != 32 {
@@ -363,13 +381,6 @@ pub async fn open_dm(
     let mut all: Vec<&[u8]> = pubkeys.to_vec();
     if !all.contains(&created_by) {
         all.push(created_by);
-    }
-
-    // Enforce max before hitting the DB.
-    if all.len() > 9 {
-        return Err(DbError::InvalidData(
-            "DM supports at most 9 participants".to_string(),
-        ));
     }
 
     let hash = compute_participant_hash(&all);

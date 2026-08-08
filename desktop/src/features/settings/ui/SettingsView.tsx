@@ -67,7 +67,7 @@ const settingsNavGroups: Array<{
   },
   {
     label: "Communities",
-    sections: ["hosted-communities", "community-members"],
+    sections: ["hosted-communities", "community-members", "dm-policy"],
   },
   {
     label: "App",
@@ -143,7 +143,7 @@ export function SettingsView({
       }
       // Invites and member management require a discovered owner/admin role.
       // Open relays have no membership snapshot or invite controls.
-      if (s.value === "community-members") {
+      if (s.value === "community-members" || s.value === "dm-policy") {
         return canManageCommunityMembers(myMembershipQuery.data);
       }
       return true;

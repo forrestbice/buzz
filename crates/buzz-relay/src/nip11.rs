@@ -31,6 +31,11 @@ pub struct RelayInfo {
     /// admins/owners via the kind:9033 command. Omitted when no icon is set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
+    /// Community DM policy (Buzz extension, kind:9034). Omitted when the host
+    /// does not map to a community so unauthenticated NIP-11 cannot enumerate
+    /// other tenants. Always present (with defaults) for a mapped community.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dm_policy: Option<buzz_db::CommunityDmPolicy>,
     /// Relay operator's public key (hex), if published.
     pub pubkey: Option<String>,
     /// Contact address for the relay operator.
@@ -159,6 +164,7 @@ impl RelayInfo {
             name: "Buzz Relay".to_string(),
             description: "Buzz — private team communication relay".to_string(),
             icon: icon.filter(|s| !s.is_empty()).map(|s| s.to_string()),
+            dm_policy: None,
             pubkey: None,
             contact: None,
             supported_nips,
@@ -247,6 +253,7 @@ pub(crate) async fn nip11_document(state: &crate::state::AppState, raw_host: &st
         state.config.max_frame_bytes,
         state.config.pairing_relay_url.as_deref(),
     );
+    info.dm_policy = dm_policy_for_host(state, raw_host).await;
     let tenant_host = if state.config.push_gateway_delivery_url.is_some() {
         crate::tenant::bind_community(&state.db, raw_host)
             .await
@@ -289,6 +296,22 @@ async fn workspace_icon_for_host(state: &crate::state::AppState, raw_host: &str)
         .await
         .ok()
         .flatten()
+}
+
+/// Fetches the community DM policy for `raw_host`, as a host-scoped value
+/// applied after [`RelayInfo::build`] (same tenant bind as the icon).
+async fn dm_policy_for_host(
+    state: &crate::state::AppState,
+    raw_host: &str,
+) -> Option<buzz_db::CommunityDmPolicy> {
+    let tenant = crate::tenant::bind_community(&state.db, raw_host)
+        .await
+        .ok()?;
+    state
+        .db
+        .get_community_dm_policy(tenant.community())
+        .await
+        .ok()
 }
 
 /// Derives the two NIP-11 facts that depend on runtime config:
@@ -414,6 +437,17 @@ mod tests {
         let info = RelayInfo::build(None, None, false, DEFAULT_MAX_FRAME_BYTES, None);
         let json = serde_json::to_value(&info).expect("serialize");
         assert!(json.get("pairing_relay_url").is_none());
+    }
+
+    #[test]
+    fn dm_policy_is_omitted_from_static_build() {
+        let info = RelayInfo::build(None, None, false, DEFAULT_MAX_FRAME_BYTES, None);
+        assert!(info.dm_policy.is_none());
+        let json = serde_json::to_value(&info).expect("serialize");
+        assert!(
+            json.get("dm_policy").is_none(),
+            "unset dm_policy must omit the field, not serialize null"
+        );
     }
 
     /// NIP-WP → NIP-11 mirror: a set workspace icon is served in the standard

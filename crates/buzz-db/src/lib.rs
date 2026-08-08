@@ -17,6 +17,8 @@ pub mod api_token;
 pub mod archived_identities;
 /// Channel and membership persistence.
 pub mod channel;
+/// Per-community DM policy (kind:9034).
+pub mod community_policy;
 /// Direct message channel persistence.
 pub mod dm;
 /// Database error types.
@@ -54,6 +56,10 @@ pub mod user;
 /// Workflow, run, and approval persistence.
 pub mod workflow;
 
+pub use community_policy::{
+    effective_dm_max_identities, CommunityDmPolicy, CommunityDmPolicyPatch,
+    LEGACY_DM_MAX_IDENTITIES,
+};
 pub use error::{DbError, Result};
 pub use event::{EventQuery, ReactionEventInsertOutcome, DEFAULT_MAX_PAGE_LIMIT};
 
@@ -1359,6 +1365,33 @@ impl Db {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    /// Returns the community's DM policy (kind:9034), or defaults if unset.
+    pub async fn get_community_dm_policy(
+        &self,
+        community_id: CommunityId,
+    ) -> Result<community_policy::CommunityDmPolicy> {
+        community_policy::get_community_dm_policy(&self.pool, community_id).await
+    }
+
+    /// Effective max identities allowed in a DM for this community.
+    ///
+    /// `NULL` `dm_group_max_identities` resolves to the legacy hard cap of 9.
+    pub async fn community_dm_max_identities(&self, community_id: CommunityId) -> Result<usize> {
+        Ok(self
+            .get_community_dm_policy(community_id)
+            .await?
+            .effective_max_identities())
+    }
+
+    /// Apply a partial DM-policy update and return the resulting row.
+    pub async fn patch_community_dm_policy(
+        &self,
+        community_id: CommunityId,
+        patch: &community_policy::CommunityDmPolicyPatch,
+    ) -> Result<community_policy::CommunityDmPolicy> {
+        community_policy::patch_community_dm_policy(&self.pool, community_id, patch).await
     }
 
     /// Ensure a configured community host exists and return its row.

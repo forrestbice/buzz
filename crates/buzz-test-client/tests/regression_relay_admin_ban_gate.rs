@@ -1,7 +1,7 @@
 //! Regression test for the NIP-43 relay-admin durable-ban bypass
 //! (BUZZ-SEC-007 class, reported 2026-07-27).
 //!
-//! `ingest_event` exempts relay-admin kinds 9030-9033 from its durable
+//! `ingest_event` exempts relay-admin kinds 9030-9034 from its durable
 //! write-path restriction gate so a *timed out* admin keeps its administrative
 //! capability. That exemption was ban-blind, so a **banned** admin could still
 //! add/remove relay members and change the workspace icon via signed NIP-98
@@ -227,6 +227,12 @@ async fn banned_admin_is_refused_but_timed_out_admin_still_administers() {
             "9033 icon",
         ),
         (
+            &banned_admin,
+            9034u16,
+            vec![Tag::parse(["dm_group_max_identities", "3"]).unwrap()],
+            "9034 dm policy",
+        ),
+        (
             &banned_owner,
             9032u16,
             vec![
@@ -288,6 +294,16 @@ async fn banned_admin_is_refused_but_timed_out_admin_still_administers() {
     assert!(
         icon.is_none(),
         "9033: banned admin must not change the workspace icon, got {icon:?}"
+    );
+    let max_identities: Option<i32> =
+        sqlx::query_scalar("SELECT dm_group_max_identities FROM communities WHERE id=$1")
+            .bind(cid)
+            .fetch_one(&p)
+            .await
+            .unwrap();
+    assert!(
+        max_identities.is_none(),
+        "9034: banned admin must not change DM max identities, got {max_identities:?}"
     );
 
     // ── Timed-out admin: still administers (ingest exemption preserved). ──

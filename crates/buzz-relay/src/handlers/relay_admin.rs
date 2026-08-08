@@ -11,6 +11,7 @@
 //! | 9031 | Remove member   | admin or owner       |
 //! | 9032 | Change role     | owner only           |
 //! | 9033 | Set workspace profile (icon) | admin or owner; on an open relay whose community has no admin/owner row at all, any authenticated sender (see [`may_set_workspace_profile`]) |
+//! | 9034 | Set DM policy | same gate as 9033 |
 
 use std::sync::Arc;
 
@@ -19,9 +20,10 @@ use tracing::{info, warn};
 
 use buzz_core::kind::{
     RELAY_ADMIN_ADD_MEMBER, RELAY_ADMIN_CHANGE_ROLE, RELAY_ADMIN_REMOVE_MEMBER,
-    RELAY_ADMIN_SET_WORKSPACE_PROFILE,
+    RELAY_ADMIN_SET_DM_POLICY, RELAY_ADMIN_SET_WORKSPACE_PROFILE,
 };
 use buzz_core::tenant::TenantContext;
+use buzz_db::community_policy::CommunityDmPolicyPatch;
 use buzz_db::relay_members::RemoveResult;
 
 use crate::handlers::side_effects::{
@@ -166,7 +168,7 @@ fn admits_relay_admin_command(
     Ok(())
 }
 
-/// Validate and execute a relay admin command (kinds 9030–9033).
+/// Validate and execute a relay admin command (kinds 9030–9034).
 ///
 /// Admission: rejects a sender under a durable community ban before any
 /// command runs. The command itself is executed by
@@ -301,6 +303,54 @@ async fn execute_relay_admin_command(
             .map_err(|e| format!("failed to store workspace icon: {e}"))?;
 
         info!(sender = %sender_hex, icon_len = icon.len(), "workspace profile updated");
+        return Ok(());
+    }
+
+    // kind:9034 — Set community DM policy. Same steward-wins gate as 9033;
+    // targets the community itself, not a member pubkey.
+    if kind == RELAY_ADMIN_SET_DM_POLICY {
+        let community_has_steward = if state.config.require_relay_membership {
+            true
+        } else {
+            state
+                .db
+                .has_admin_or_owner(tenant.community())
+                .await
+                .map_err(|e| format!("database error: {e}"))?
+        };
+        if !may_set_workspace_profile(
+            sender_role,
+            state.config.require_relay_membership,
+            community_has_steward,
+        ) {
+            return Err("actor not authorized: must be admin or owner".to_string());
+        }
+        if sender_role != "admin" && sender_role != "owner" {
+            warn!(
+                sender = %sender_hex,
+                "DM policy change admitted without a roster role (open relay, no steward)"
+            );
+        }
+
+        let patch = parse_dm_policy_patch(event)?;
+        let current = state
+            .db
+            .get_community_dm_policy(tenant.community())
+            .await
+            .map_err(|e| format!("database error: {e}"))?;
+        validate_dm_policy_patch(&current, &patch)?;
+
+        let updated = state
+            .db
+            .patch_community_dm_policy(tenant.community(), &patch)
+            .await
+            .map_err(|e| format!("failed to store DM policy: {e}"))?;
+
+        info!(
+            sender = %sender_hex,
+            max_identities = ?updated.dm_group_max_identities,
+            "community DM policy updated"
+        );
         return Ok(());
     }
 
@@ -483,13 +533,107 @@ async fn execute_relay_admin_command(
     Ok(())
 }
 
+/// Maximum accepted `dm_group_max_identities` value.
+const DM_GROUP_MAX_IDENTITIES_CEILING: i32 = 256;
+/// Maximum accepted group-DM credit allowance.
+const DM_GROUP_CREDIT_LIMIT_CEILING: i32 = 1_000_000;
+
+fn parse_bool_tag(raw: &str, field: &str) -> Result<bool, String> {
+    match raw {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(format!("{field} must be true or false")),
+    }
+}
+
+fn parse_optional_i32_tag(
+    raw: &str,
+    field: &str,
+    min: i32,
+    max: i32,
+) -> Result<Option<i32>, String> {
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    let n: i32 = raw
+        .parse()
+        .map_err(|_| format!("{field} must be an integer"))?;
+    if n < min || n > max {
+        return Err(format!("{field} must be between {min} and {max}"));
+    }
+    Ok(Some(n))
+}
+
+fn parse_credit_period_tag(raw: &str) -> Result<Option<String>, String> {
+    if raw.is_empty() {
+        return Ok(None);
+    }
+    match raw {
+        "day" | "week" | "month" => Ok(Some(raw.to_string())),
+        _ => Err("dm_group_credit_period must be day, week, or month".to_string()),
+    }
+}
+
+fn parse_dm_policy_patch(event: &Event) -> Result<CommunityDmPolicyPatch, String> {
+    let mut patch = CommunityDmPolicyPatch::default();
+    if let Some(raw) = extract_tag_value(event, "dm_1_1_enabled") {
+        patch.dm_1_1_enabled = Some(parse_bool_tag(&raw, "dm_1_1_enabled")?);
+    }
+    if let Some(raw) = extract_tag_value(event, "dm_group_enabled") {
+        patch.dm_group_enabled = Some(parse_bool_tag(&raw, "dm_group_enabled")?);
+    }
+    if let Some(raw) = extract_tag_value(event, "dm_group_max_identities") {
+        patch.dm_group_max_identities = Some(parse_optional_i32_tag(
+            &raw,
+            "dm_group_max_identities",
+            2,
+            DM_GROUP_MAX_IDENTITIES_CEILING,
+        )?);
+    }
+    if let Some(raw) = extract_tag_value(event, "dm_group_credit_limit") {
+        patch.dm_group_credit_limit = Some(parse_optional_i32_tag(
+            &raw,
+            "dm_group_credit_limit",
+            1,
+            DM_GROUP_CREDIT_LIMIT_CEILING,
+        )?);
+    }
+    if let Some(raw) = extract_tag_value(event, "dm_group_credit_period") {
+        patch.dm_group_credit_period = Some(parse_credit_period_tag(&raw)?);
+    }
+    Ok(patch)
+}
+
+fn validate_dm_policy_patch(
+    current: &buzz_db::CommunityDmPolicy,
+    patch: &CommunityDmPolicyPatch,
+) -> Result<(), String> {
+    let limit = match patch.dm_group_credit_limit {
+        Some(value) => value,
+        None => current.dm_group_credit_limit,
+    };
+    let period = match &patch.dm_group_credit_period {
+        Some(value) => value.clone(),
+        None => current.dm_group_credit_period.clone(),
+    };
+    match (limit, period) {
+        (None, None) | (Some(_), Some(_)) => Ok(()),
+        (Some(_), None) => {
+            Err("dm_group_credit_period is required when dm_group_credit_limit is set".into())
+        }
+        (None, Some(_)) => {
+            Err("dm_group_credit_limit is required when dm_group_credit_period is set".into())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use nostr::{EventBuilder, Keys, Kind, Tag};
 
     /// The vulnerability this file's ban gate closes: `ingest_event` exempts
-    /// relay-admin kinds 9030–9033 from its durable write-path restriction
+    /// relay-admin kinds 9030–9034 from its durable write-path restriction
     /// gate, so a **banned** admin could add/remove relay members and change
     /// the workspace icon over signed NIP-98 `POST /events`. Deleting the
     /// admission check must fail here, in the default (non-ignored) suite.
@@ -675,6 +819,55 @@ mod tests {
     fn workspace_icon_rejects_whitespace_and_control() {
         assert!(validate_workspace_icon("https://example.com/a b.png").is_err());
         assert!(validate_workspace_icon("https://example.com/a\nb.png").is_err());
+    }
+
+    #[test]
+    fn dm_policy_max_identities_parses_and_rejects_out_of_range() {
+        assert_eq!(
+            parse_optional_i32_tag("3", "dm_group_max_identities", 2, 256).unwrap(),
+            Some(3)
+        );
+        assert_eq!(
+            parse_optional_i32_tag("", "dm_group_max_identities", 2, 256).unwrap(),
+            None
+        );
+        assert!(parse_optional_i32_tag("1", "dm_group_max_identities", 2, 256).is_err());
+        assert!(parse_optional_i32_tag("257", "dm_group_max_identities", 2, 256).is_err());
+        assert!(parse_optional_i32_tag("nope", "dm_group_max_identities", 2, 256).is_err());
+    }
+
+    #[test]
+    fn dm_policy_credit_period_parses() {
+        assert_eq!(
+            parse_credit_period_tag("week").unwrap().as_deref(),
+            Some("week")
+        );
+        assert_eq!(parse_credit_period_tag("").unwrap(), None);
+        assert!(parse_credit_period_tag("yearly").is_err());
+    }
+
+    #[test]
+    fn dm_policy_credit_limit_requires_matching_period() {
+        let current = buzz_db::CommunityDmPolicy::default();
+        let ok_both = CommunityDmPolicyPatch {
+            dm_group_credit_limit: Some(Some(25)),
+            dm_group_credit_period: Some(Some("week".into())),
+            ..CommunityDmPolicyPatch::default()
+        };
+        assert!(validate_dm_policy_patch(&current, &ok_both).is_ok());
+
+        let limit_only = CommunityDmPolicyPatch {
+            dm_group_credit_limit: Some(Some(25)),
+            ..CommunityDmPolicyPatch::default()
+        };
+        assert!(validate_dm_policy_patch(&current, &limit_only).is_err());
+
+        let clear_both = CommunityDmPolicyPatch {
+            dm_group_credit_limit: Some(None),
+            dm_group_credit_period: Some(None),
+            ..CommunityDmPolicyPatch::default()
+        };
+        assert!(validate_dm_policy_patch(&current, &clear_both).is_ok());
     }
 
     #[test]

@@ -41,6 +41,30 @@ struct RelayInfoIcon {
     icon: Option<String>,
 }
 
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct CommunityDmPolicyInfo {
+    #[serde(default = "default_true")]
+    dm_1_1_enabled: bool,
+    #[serde(default = "default_true")]
+    dm_group_enabled: bool,
+    #[serde(default)]
+    dm_group_max_identities: Option<i32>,
+    #[serde(default)]
+    dm_group_credit_limit: Option<i32>,
+    #[serde(default)]
+    dm_group_credit_period: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Deserialize)]
+struct RelayInfoDmPolicy {
+    #[serde(default)]
+    dm_policy: Option<CommunityDmPolicyInfo>,
+}
+
 /// Fetch a relay's workspace icon from its NIP-11 relay information document.
 ///
 /// Works for any workspace (active or not) with a plain unauthenticated HTTP
@@ -70,6 +94,36 @@ pub async fn fetch_workspace_icon(
         .await
         .unwrap_or(RelayInfoIcon { icon: None });
     Ok(doc.icon.filter(|icon| !icon.is_empty()))
+}
+
+/// Fetch a relay's community DM policy from its NIP-11 document.
+///
+/// Works for any workspace with a plain unauthenticated HTTP GET. Returns
+/// `None` when the relay is unreachable, has no `dm_policy` field, or serves
+/// a malformed document.
+#[tauri::command]
+pub async fn fetch_community_dm_policy(
+    relay_url: String,
+    state: State<'_, AppState>,
+) -> Result<Option<CommunityDmPolicyInfo>, String> {
+    let http_url = relay::relay_http_base_url(&relay_url);
+    let Ok(response) = state
+        .http_client
+        .get(&http_url)
+        .header("Accept", "application/nostr+json")
+        .send()
+        .await
+    else {
+        return Ok(None);
+    };
+    if !response.status().is_success() {
+        return Ok(None);
+    }
+    let doc = response
+        .json::<RelayInfoDmPolicy>()
+        .await
+        .unwrap_or(RelayInfoDmPolicy { dm_policy: None });
+    Ok(doc.dm_policy)
 }
 
 #[derive(Serialize)]
